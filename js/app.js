@@ -2644,7 +2644,7 @@
     });
     el.append(h('div', { class: 'hr-miss-line' },
       h('b', {}, miss.length ? `未提報 ${miss.length} 天` : '✅ 已全部提報'), open.length ? h('span', { class: 'hr-miss-sep' }, ':') : null, ...boxes),
-      open.length ? h('small', { class: 'hr-miss-note' }, '若當天請假,請於方框打勾') : null);
+      ...(open.length ? [h('small', { class: 'hr-miss-note' }, '若當天請假,請於方框打勾')] : [])); // 原生 append(null) 會顯示 "null"
   }
   // 手動假日保留範圍:每年 1/10 起清除前一年以前手動建立的假日(1/1~1/9 保留去年的,讓 1 月初檢查 12 月未提報時仍正確)
   const offKeepFrom = () => { const t = todayISO(), y = +t.slice(0, 4); return (t.slice(5) >= '01-10' ? y : y - 1) + '-01-01'; };
