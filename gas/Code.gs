@@ -891,8 +891,19 @@ function syncCalendar() {
     var cal = cals[0];
     var file = DriveApp.getFileById(WORK_FILE_ID);
     var want = scheduledFrom(readGrid(file, WL_SHEET));
+    // 資料庫(已結案)項目:記下實際結束日 = min(計畫結束日, 結案日期),之後把日曆事件截到這天為止
     var done = {};
-    try { readGrid(file, WL_ARCHIVE).forEach(function (g) { var t = g.r >= 2 && cellText(g, 1); if (t) done[t] = true; }); } catch (err) {}
+    try {
+      var ag = readGrid(file, WL_ARCHIVE), closedCol = 9;
+      ag.forEach(function (g) { if (g.r !== 1) return; Object.keys(g.cells).forEach(function (ci) { if (cellText(g, +ci) === '結案日期') closedCol = +ci; }); });
+      ag.forEach(function (g) {
+        var t = g.r >= 2 && cellText(g, 1);
+        if (!t) return;
+        var e = cellSerial(g, 3), c = cellSerial(g, closedCol);
+        var last = e == null ? c : (c == null ? e : Math.min(e, c));
+        done[t] = { last: last == null ? null : serialDate(last + 1) }; // 同名多筆時以後面(較新)的為準
+      });
+    } catch (err) {}
 
     var now = new Date();
     var evs = cal.getEvents(new Date(now.getTime() - 400 * 86400000), new Date(now.getTime() + 730 * 86400000));
@@ -929,10 +940,17 @@ function syncCalendar() {
       });
       list.slice(w.segs.length).forEach(function (x) { x.deleteEvent(); res.removed++; });
     });
-    // 不再是「已排定」的項目:完工(已移到資料庫)保留事件,其餘移除
+    // 不再是「已排定」的項目:完工(已移到資料庫)保留事件,但截到實際結束日(提前結束時移除之後的事件);其餘移除
     Object.keys(tagged).forEach(function (k) {
-      if (done[k]) return;
-      tagged[k].forEach(function (ev) { ev.deleteEvent(); res.removed++; });
+      var d = done[k];
+      if (!d) { tagged[k].forEach(function (ev) { ev.deleteEvent(); res.removed++; }); return; }
+      if (!d.last) return;
+      tagged[k].forEach(function (ev) {
+        if (!ev.isAllDayEvent()) return;
+        var st = ev.getAllDayStartDate(), en = ev.getAllDayEndDate();
+        if (st.getTime() >= d.last.getTime()) { ev.deleteEvent(); res.removed++; }
+        else if (en.getTime() > d.last.getTime()) { ev.setAllDayDates(st, d.last); res.updated++; }
+      });
     });
     Logger.log('日曆同步:新增 ' + res.created + '、更新 ' + res.updated + '、移除 ' + res.removed);
     return res;
