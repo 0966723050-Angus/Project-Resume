@@ -27,8 +27,11 @@
   const created = () => { try { return JSON.parse(localStorage.getItem(LS_FILES) || '{}'); } catch { return {}; } };
   const saveCreated = (o) => localStorage.setItem(LS_FILES, JSON.stringify(o));
   const cMeta = (id, f) => ({ id, name: f.name, version: String(f.v || 1), modifiedTime: f.t || new Date().toISOString(), lastModifyingUser: { displayName: '測試者' }, parents: ['folder0'], webViewLink: '#' });
+  // 測試用的專案管理檔與 Schedule 不用正式檔案 ID
+  if (window.APP_CONFIG.PM) { window.APP_CONFIG.PM.FILE_ID = 'pm1'; window.APP_CONFIG.PM.SCHED_FILE_ID = ''; }
   window.Drive = {
     async ensureToken() { return 'mock'; },
+    async currentToken() { return 'mock'; },
     async requestToken() { return 'mock'; },
     isSignedIn: () => true,
     savedAccount: () => 'test@example.com',

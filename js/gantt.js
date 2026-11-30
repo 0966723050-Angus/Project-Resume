@@ -38,8 +38,10 @@
   const workCount = (a, b, opt) => { let n = 0; for (let t = a; t <= b; t += DAY) if (isWork(t, opt)) n++; return n; };
   const ymd = (t) => { const d = new Date(t); return `${d.getUTCFullYear()}/${String(d.getUTCMonth() + 1).padStart(2, '0')}/${String(d.getUTCDate()).padStart(2, '0')}`; };
   // 顏色依工作項目名稱決定(未設定時:預設清單的順序;其他項目依名稱雜湊),各專案一致
+  // 只接受 #RRGGBB(Project Schedule.json 可被直接改寫,其他字串一律改用預設色,避免被插入 SVG/HTML)
+  const isColor = (c) => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c);
   function colorFor(name, colors) {
-    if (colors && colors[name]) return colors[name];
+    if (colors && isColor(colors[name])) return colors[name];
     const defs = ((window.APP_CONFIG.CHOICE_DEFAULTS || {}).schedItem) || [];
     let i = defs.indexOf(name);
     if (i < 0) { i = 0; for (const ch of String(name)) i = (i * 31 + ch.charCodeAt(0)) >>> 0; }
@@ -172,10 +174,12 @@
     const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     const out = [`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family="'Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-weight="700">`,
       `<rect width="${W}" height="${H}" fill="#fff"/>`];
+    // 屬性值一律跳脫(Claude Security F1:顏色等值來自可被改寫的 Project Schedule.json)
+    const a = (v) => esc(v == null ? '' : v);
     for (const p of items) {
-      if (p.t === 'rect') out.push(`<rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}"${p.r ? ` rx="${p.r}"` : ''} fill="${p.fill || 'none'}"${p.stroke ? ` stroke="${p.stroke}" stroke-width="${p.sw}"` : ''}/>`);
-      else if (p.t === 'line') out.push(`<line x1="${p.x1}" y1="${p.y1}" x2="${p.x2}" y2="${p.y2}" stroke="${p.color}" stroke-width="${p.w}"/>`);
-      else out.push(`<text x="${p.x}" y="${p.y}" font-size="${p.size}" font-weight="700" fill="${p.color}" text-anchor="${p.anchor}">${esc(p.s)}</text>`);
+      if (p.t === 'rect') out.push(`<rect x="${a(p.x)}" y="${a(p.y)}" width="${a(p.w)}" height="${a(p.h)}"${p.r ? ` rx="${a(p.r)}"` : ''} fill="${a(p.fill || 'none')}"${p.stroke ? ` stroke="${a(p.stroke)}" stroke-width="${a(p.sw)}"` : ''}/>`);
+      else if (p.t === 'line') out.push(`<line x1="${a(p.x1)}" y1="${a(p.y1)}" x2="${a(p.x2)}" y2="${a(p.y2)}" stroke="${a(p.color)}" stroke-width="${a(p.w)}"/>`);
+      else out.push(`<text x="${a(p.x)}" y="${a(p.y)}" font-size="${a(p.size)}" font-weight="700" fill="${a(p.color)}" text-anchor="${a(p.anchor)}">${esc(p.s)}</text>`);
     }
     out.push('</svg>');
     return out.join('');
@@ -290,7 +294,7 @@
   }
 
   window.Gantt = {
-    svg, pdf, prefetch, colorFor, PALETTE, titleOf,
+    svg, pdf, prefetch, colorFor, isColor, PALETTE, titleOf,
     endOf: (it, opt) => { const e = endOf(it, opt); return e == null ? '' : iso(e); },
     // 起始~結束日期(yyyy-mm-dd)之間的上班日數
     workDays: (a, b, opt) => { const x = utc(a), y = utc(b); return x == null || y == null || y < x ? 0 : workCount(x, y, opt); },

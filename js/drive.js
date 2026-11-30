@@ -11,7 +11,7 @@
   const FOLDER_MIME = 'application/vnd.google-apps.folder';
   const API = 'https://www.googleapis.com/drive/v3/files';
   const UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files';
-  const META_FIELDS = 'id,name,version,modifiedTime,lastModifyingUser(displayName,emailAddress),capabilities(canEdit),webViewLink,parents';
+  const META_FIELDS = 'id,name,version,modifiedTime,lastModifyingUser(displayName,emailAddress),capabilities(canEdit),webViewLink,parents,driveId,owners(emailAddress)';
 
   let tokenClient = null;
   let accessToken = null;
@@ -246,9 +246,17 @@
     } catch { /* 查不到就不排除,下次再試 */ }
     return ids;
   }
-  // 同名檔案全部列出(新到舊,已排除備份副本),供挑出正確的那一份
+  // 公司內的檔案:在共用雲端硬碟內,或擁有者都是公司網域帳號。
+  // 別人(包含公司外)分享進來的同名檔不算(Claude Security F2/F3/F5:否則可用同名檔取代正本)
+  const orgOwned = (f) => {
+    if (f.driveId) return true;
+    const dom = '@' + String(CFG.ORG_DOMAIN || '').toLowerCase();
+    const owners = f.owners || [];
+    return CFG.ORG_DOMAIN ? owners.length > 0 && owners.every((o) => String(o.emailAddress || '').toLowerCase().endsWith(dom)) : true;
+  };
+  // 同名檔案全部列出(新到舊,已排除備份副本與公司外的檔案),供挑出正確的那一份
   async function findAllByName(name) {
-    const files = await listFiles(`name = '${q(name)}' and trashed = false`);
+    const files = (await listFiles(`name = '${q(name)}' and trashed = false`)).filter(orgOwned);
     if (files.length < 2) return files;
     const skip = await backupFolderIds();
     return files.filter((f) => !(f.parents || []).some((p) => skip.has(p)));
@@ -260,7 +268,12 @@
 
   // 在指定資料夾內依檔名找檔(最近修改的優先),找不到回傳 null
   async function findIn(name, parentId) {
-    return (await listFiles(`name = '${q(name)}' and '${parentId}' in parents and trashed = false`, 5))[0] || null;
+    return (await listFiles(`name = '${q(name)}' and '${q(parentId)}' in parents and trashed = false`, 5))[0] || null;
+  }
+  // 給 Apps Script 驗證身分用(日曆同步、發佈到釘釘):目前的存取權杖
+  async function currentToken() {
+    await ensureToken();
+    return accessToken;
   }
 
   async function getMeta(fileId) {
@@ -353,5 +366,5 @@
 
   const viewLink = (id) => `https://drive.google.com/file/d/${id}/view`;
 
-  window.Drive = { IS_MOBILE, IN_APP, IS_ANDROID, redirectError: () => redirectError, requestToken, isSignedIn, hasRefresh, resume, savedAccount, setReauth, refreshOnGesture, ensureToken, findByName, findAllByName, findIn, getMeta, download, upload, createFile, ensureFolder, media, trash, permissions, whoAmI, signOut, viewLink };
+  window.Drive = { IS_MOBILE, IN_APP, IS_ANDROID, redirectError: () => redirectError, requestToken, isSignedIn, hasRefresh, resume, savedAccount, setReauth, refreshOnGesture, ensureToken, currentToken, findByName, findAllByName, findIn, getMeta, download, upload, createFile, ensureFolder, media, trash, permissions, whoAmI, signOut, viewLink };
 })();

@@ -1284,10 +1284,10 @@
     try {
       const q = { a: 'ding', id: r.id, k: r.shareKey };
       // 剛存檔時 Apps Script 可能還讀到舊檔 →「找不到」時等幾秒再試一次
-      const j = await gasGet(q, 1).catch(async (err) => {
+      const j = await gasPost(q).catch(async (err) => {
         if (!/找不到此專案履歷/.test(errMsg(err))) throw err;
         await new Promise((ok) => setTimeout(ok, 4000));
-        return gasGet(q, 1);
+        return gasPost(q);
       });
       if (!j.title) throw new Error('Apps Script 尚未更新為新版本(部署 → 管理部署作業 → 新版本)');
       toast('✅ 已發佈到釘釘群組', 3000);
@@ -1354,6 +1354,21 @@
         roField('發生原因', p.cause), roField('暫定對策', p.temp), roField('永久對策', p.perm),
         roField('處理結果', p.result), roField('備註', p.note)));
     });
+  }
+
+  // 需登入身分的 Apps Script 動作(發佈到釘釘、日曆同步):POST 並附上目前的存取權杖,由 Apps Script 驗證是公司帳號
+  async function gasPost(body) {
+    const token = await Drive.currentToken();
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 40000);
+    let resp;
+    try { resp = await fetch(CFG.SHARE_URL, { method: 'POST', body: JSON.stringify({ ...body, token }), signal: ctl.signal }); } catch (err) {
+      throw new Error(err.name === 'AbortError' ? '連線逾時,請稍後再試' : '無法連線');
+    } finally { clearTimeout(timer); }
+    if (!resp.ok) throw new Error('讀取失敗(' + resp.status + ')');
+    const j = await resp.json();
+    if (!j.ok) throw new Error(j.error || '讀取失敗');
+    return j;
   }
 
   // ---------- 分享連結免登入檢視(經由 Apps Script) ----------
@@ -1836,7 +1851,9 @@
     pmLoading = (async () => {
       if (!S.pm) {
         let f = null;
-        for (const n of CFG.PM.FILE_NAMES) { f = await Drive.findByName(n); if (f) break; }
+        // 檔案 ID 優先;讀不到(ID 有誤或沒權限)才依檔名找(findByName 只接受公司內的檔案)
+        if (CFG.PM.FILE_ID) f = await Drive.getMeta(CFG.PM.FILE_ID).catch(() => null);
+        if (!f) for (const n of CFG.PM.FILE_NAMES) { f = await Drive.findByName(n); if (f) break; }
         if (!f) throw new Error(`找不到「${CFG.PM.FILE_NAMES[0]}」,或此帳號沒有權限`);
         S.pm = { fileId: f.id };
       }
@@ -2243,9 +2260,16 @@
   // 資料:Project Management.xlsx 同資料夾的 Project Schedule.json
   //   { colors: { 工作項目: '#RRGGBB' }(各專案共用), schedules: { 專案代號: { title, start, end, sat, sun, items:[{name, days, start}] } } }
   //   sat/sun:假日出勤(週六/週日算上班日);沒勾時長條略過該天,工期也不計入
+  // 找 Project Schedule.json:檔案 ID 優先,否則只在 Project Management.xlsx 同資料夾內找
+  // (不在整個雲端硬碟依檔名找,避免開到別人分享進來的同名檔 — Claude Security F2/F3)
+  async function findSchedFile() {
+    if (CFG.PM.SCHED_FILE_ID) { const m = await Drive.getMeta(CFG.PM.SCHED_FILE_ID).catch(() => null); if (m) return m; }
+    const parent = S.pm && S.pm.meta && S.pm.meta.parents && S.pm.meta.parents[0];
+    return parent ? Drive.findIn(CFG.PM.SCHED_FILE, parent) : null;
+  }
   async function schedLoad() {
     if (!S.sched) {
-      const f = await Drive.findByName(CFG.PM.SCHED_FILE);
+      const f = await findSchedFile();
       S.sched = { fileId: f ? f.id : null, data: { colors: {}, schedules: {} } };
     }
     if (S.sched.fileId) {
@@ -2256,7 +2280,10 @@
   function parseSched(bytes) {
     try {
       const d = JSON.parse(new TextDecoder().decode(bytes) || '{}');
-      return { colors: d.colors || {}, schedules: d.schedules || {} };
+      // 顏色只接受 #RRGGBB,其他值丟掉(改用預設色)
+      const colors = {};
+      Object.entries(d.colors || {}).forEach(([k, v]) => { if (Gantt.isColor(v)) colors[k] = v; });
+      return { colors, schedules: d.schedules || {} };
     } catch { throw new Error(`${CFG.PM.SCHED_FILE} 內容格式錯誤`); }
   }
   // 先下載最新檔、套用修改再存回(檔案不存在時在 Project Management.xlsx 同資料夾建立)
@@ -2264,7 +2291,7 @@
     busy(label);
     try {
       let data = { colors: {}, schedules: {} };
-      if (!S.sched.fileId) { const f = await Drive.findByName(CFG.PM.SCHED_FILE); if (f) S.sched.fileId = f.id; }
+      if (!S.sched.fileId) { const f = await findSchedFile(); if (f) S.sched.fileId = f.id; }
       if (S.sched.fileId) data = parseSched((await Drive.download(S.sched.fileId)).bytes);
       mutate(data);
       const blob = new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' });
@@ -3741,7 +3768,7 @@
     h, toast, busy, dialog, confirmYes, errMsg, setTitle, isDirty, markDirty,
     myEmail, can, showView: (id, o) => showView(id, o),
     // 存檔後由 Apps Script 把「已排定」項目同步到 Google 日曆
-    calSync: CFG.SHARE_URL ? () => gasGet({ a: 'cal' }, 1) : null,
+    calSync: CFG.SHARE_URL ? () => gasPost({ a: 'cal' }) : null,
     // obj:進入編輯時的資料(用來判斷是否有未儲存修改);null = 結束編輯
     setEditing: (obj) => { editing = obj ? { type: 'work', obj, snapshot: JSON.stringify(obj), isNew: false, uploads: [] } : null; markDirty(); },
   });

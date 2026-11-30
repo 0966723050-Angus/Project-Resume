@@ -86,6 +86,8 @@ window.APP_CONFIG = {
 
   // 已建立的專案履歷/殘件:只有管理者與填表人可修改(其他人唯讀)
   ADMINS: ['0966723050@atk.com.tw'],
+  // 公司網域:依檔名找檔時,只接受此網域帳號擁有(或在共用雲端硬碟內)的檔案
+  ORG_DOMAIN: 'atk.com.tw',
 
   // 「Choice」工作表:下拉選單預設值(標題 → 清單代號)
   CHOICE_SHEET: 'Choice',
@@ -114,6 +116,8 @@ window.APP_CONFIG = {
 
   // 「專案管理」(只有管理者可見/可編輯):共用雲端硬碟 ATK 的 Project Management.xlsx,一列 = 一個專案批次
   PM: {
+    // 檔案 ID 優先(不依檔名搜尋,避免開到別人分享進來的同名檔);讀不到時才依檔名找(只接受公司網域內的檔案)
+    FILE_ID: '1M4ILWSQDXPKXKTksXTsDORrSqKytEdkh',
     FILE_NAMES: ['Project Management.xlsx', 'Project Managment.xlsx'], // 依序尋找(檔名拼法兩種都接受)
     SHEET: 'project list',
     // kind:n 數字 / d 日期 / t 文字 / m 多行文字
@@ -174,6 +178,7 @@ window.APP_CONFIG = {
     CLOSED_OPTIONS: ['是', '否'],
     // Schedule:各專案的排程與共用顏色存在 Project Management.xlsx 同資料夾的此檔(依專案代號)
     SCHED_FILE: 'Project Schedule.json',
+    SCHED_FILE_ID: '1Y6UDLznGAS3iEBrrHUDL4SA2xlGy80Ej', // 有填就直接開;讀不到時只在 Project Management.xlsx 同資料夾內找
   },
 
   // 「近期工作項目 / 甘特圖」(原 Work-List-Web):共用雲端硬碟上的 Work List.xlsm,工作表「List」A2:I17

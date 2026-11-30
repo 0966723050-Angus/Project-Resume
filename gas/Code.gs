@@ -13,8 +13,9 @@
  *
  *   ?id=<履歷編號>&k=<分享碼>                → { ok, resume }
  *   ?a=file&id=<履歷編號>&k=<分享碼>&f=<檔案ID> → { ok, name, mime, data(base64) }
- *   ?a=ding&id=<履歷編號>&k=<分享碼>          → 由釘釘群組機器人發送「標題=連結」訊息 → { ok }
- *   ?a=cal                                    → 依 Work List.xlsm 同步「已排定」項目到 Google 日曆 → { ok, created, updated, removed }
+ *   POST {a:'ding', id, k, token}            → 由釘釘群組機器人發送「標題=連結」訊息 → { ok }(需公司帳號登入)
+ *   POST {a:'cal', token}                    → 依 Work List.xlsm 同步「已排定」項目到 Google 日曆 → { ok, created, updated, removed }(需公司帳號登入)
+ *   token = 網頁登入取得的 Google 存取權杖;由 staffOf() 驗證是本 App 發出、且為公司網域帳號
  */
 var FILE_ID = '1dC9czmVBo1rFfRU_kWU3IPHOm0OU-pkR';                       // 可填 Project Resume.xlsx 的檔案 ID(App 設定頁可複製);空白則依檔名搜尋
 var FILE_NAME = 'Project Resume.xlsx';
@@ -32,10 +33,10 @@ var MAX_FILE = 20 * 1024 * 1024;
 function doGet(e) {
   var p = (e && e.parameter) || {};
   try {
-    if (p.a === 'cal') return json(syncCalendar());
+    // 日曆同步、發佈到釘釘改為 POST 並驗證登入身分(Claude Security F7/F8);舊版網頁的 GET 一律拒絕
+    if (p.a === 'cal' || p.a === 'ding') throw new Error('請重新整理網頁後再試');
     var r = findResume(String(p.id || ''), String(p.k || ''));
     if (p.a === 'file') return json(fileOut(r, String(p.f || '')));
-    if (p.a === 'ding') return json(dingSend(r, String(p.k || '')));
     return json({ ok: true, resume: r });
   } catch (err) {
     return json({ ok: false, error: String((err && err.message) || err) });
@@ -48,6 +49,8 @@ function doPost(e) {
     var b = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     if (b.a === 'erp') return json(erpOut(String(b.key || ''), String(b.since || '')));
     if (b.a === 'tok') return json(tokenBroker(b));
+    if (b.a === 'cal') { staffOf(b.token); return json(syncCalendar()); }
+    if (b.a === 'ding') { staffOf(b.token); return json(dingSend(findResume(String(b.id || ''), String(b.k || '')), String(b.k || ''))); }
     return json({ ok: false, error: '不支援的動作' });
   } catch (err) {
     return json({ ok: false, error: String((err && err.message) || err) });
@@ -73,6 +76,30 @@ function tokenBroker(b) {
   try { j = JSON.parse(r.getContentText() || '{}'); } catch (e) {}
   if (r.getResponseCode() !== 200) return { ok: false, error: j.error || ('HTTP ' + r.getResponseCode()), detail: j.error_description || '' };
   return { ok: true, access_token: j.access_token, expires_in: j.expires_in, refresh_token: j.refresh_token || '' };
+}
+
+// 驗證網頁送來的存取權杖:必須是本 App(OAUTH_CLIENT_ID)發出,且帳號屬於公司網域;回傳 email
+// 結果依權杖雜湊快取 10 分鐘,避免每次都呼叫 Google
+var ORG_DOMAIN = 'atk.com.tw';
+function staffOf(token) {
+  token = String(token || '');
+  if (!token) throw new Error('請先登入');
+  var cache = CacheService.getScriptCache();
+  var h = Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, token));
+  var hit = cache.get('who_' + h);
+  if (hit) return hit;
+  var ti = UrlFetchApp.fetch('https://oauth2.googleapis.com/tokeninfo?access_token=' + encodeURIComponent(token), { muteHttpExceptions: true });
+  var t = {};
+  try { t = JSON.parse(ti.getContentText() || '{}'); } catch (e) {}
+  if (ti.getResponseCode() !== 200 || (t.aud !== OAUTH_CLIENT_ID && t.azp !== OAUTH_CLIENT_ID)) throw new Error('登入已失效,請重新登入');
+  var ab = UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)',
+    { headers: { Authorization: 'Bearer ' + token }, muteHttpExceptions: true });
+  var email = '';
+  try { email = String(JSON.parse(ab.getContentText()).user.emailAddress || '').toLowerCase(); } catch (e) {}
+  if (ab.getResponseCode() !== 200 || !email) throw new Error('登入已失效,請重新登入');
+  if (email.slice(-(ORG_DOMAIN.length + 1)) !== '@' + ORG_DOMAIN) throw new Error('只限公司帳號使用');
+  cache.put('who_' + h, email, 600);
+  return email;
 }
 
 function json(o) {
@@ -158,11 +185,22 @@ function findResume(id, key) {
   return res;
 }
 
+// 圖片/附件資料夾「Project Resume 附件」(同 js/config.js 的 UPLOAD_FOLDER_ID)
+var UPLOAD_FOLDER_ID = '1VuQluGYPwUC5-CFyyR_8m836kYktRaHi';
 function fileOut(res, fid) {
   if (!/^[\w-]+$/.test(fid)) throw new Error('檔案代碼錯誤');
-  var listed = res.problems.some(function (p) { return (p.images + '\n' + p.files).indexOf('/d/' + fid) >= 0; });
+  // 從連結解析出完整的檔案 ID 再比對(不用字串包含,Claude Security F4)
+  var listed = res.problems.some(function (p) {
+    var re = /\/d\/([\w-]+)/g, m, s = p.images + '\n' + p.files;
+    while ((m = re.exec(s))) if (m[1] === fid) return true;
+    return false;
+  });
   if (!listed) throw new Error('此檔案不屬於這份履歷');
   var file = DriveApp.getFileById(fid);
+  // 儲存格內容可被直接改寫 → 另外檢查檔案確實在附件資料夾內,避免借管理者權限讀取其他檔案
+  var inUpload = false, ps = file.getParents();
+  while (ps.hasNext()) if (ps.next().getId() === UPLOAD_FOLDER_ID) { inUpload = true; break; }
+  if (!inUpload || /^application\/vnd\.google-apps\./.test(file.getMimeType())) throw new Error('此檔案不屬於這份履歷');
   if (file.getSize() > MAX_FILE) throw new Error('檔案太大,請登入後從雲端硬碟開啟');
   var blob = file.getBlob();
   return { ok: true, name: file.getName(), mime: blob.getContentType(), data: Utilities.base64Encode(blob.getBytes()) };
@@ -417,7 +455,9 @@ function twHolidays(year) {
 // 釘釘訊息(markdown):未提報同仁姓名、天數與日期
 function hoursNoticeMarkdown(mon, list, deadline, url) {
   var md = function (d) { return +d.slice(5, 7) + '/' + +d.slice(8); };
-  var lines = list.map(function (p) { return '- ' + p.name + ':' + p.miss.length + ' 天(' + p.miss.map(md).join('、') + ')'; });
+  // 姓名來自可編輯的「公司人員」表:只留中英文字、數字、空格與 .·-,其餘(markdown 符號、網址、換行)去掉(Claude Security F6)
+  var plain = function (s) { return String(s || '').replace(/[^㐀-鿿豈-﫿A-Za-z0-9 .·-]/g, '').replace(/\s+/g, ' ').trim().slice(0, 30); };
+  var lines = list.map(function (p) { return '- ' + plain(p.name) + ':' + p.miss.length + ' 天(' + p.miss.map(md).join('、') + ')'; });
   return '### 【工時提報提醒】' + mon.replace('-', '/') + '\n\n以下同仁尚有工時未提報,請於 **' + HOURS_DEADLINE_DAYS + ' 天內(' + deadline + ' 前)**完成:\n\n' +
     lines.join('\n') + '\n\n若當天請假,請在工時統計頁的方框打勾。前往工時統計'; // 只留文字,不放連結
 }
@@ -497,6 +537,7 @@ var BACKUP_FOLDER = '專案履歷備份';
 var BACKUP_KEEP = 5;
 var WORK_FILE_ID = '1bss9sYHoav894eaCxA9u68CcfHNuYUNZ'; // Work List.xlsm(同 js/config.js 的 WORK.FILE_ID)
 var SCHED_FILE = 'Project Schedule.json';               // 與 Project Management.xlsx 同資料夾
+var PM_FILE_ID = '1M4ILWSQDXPKXKTksXTsDORrSqKytEdkh';   // Project Management.xlsx(同 js/config.js 的 PM.FILE_ID)
 
 // 在編輯器執行一次:建立每日 02:00 備份排程,並立即備份一次
 function installDailyBackup() {
@@ -549,7 +590,9 @@ function subFolder(parent, name) {
 }
 
 // 依檔名找檔案(記住 ID,下次免搜尋)
+// 有固定 ID 時直接用(不依檔名搜尋,避免開到別人分享進來的同名檔 — Claude Security F9)
 function findByNames(names, propKey) {
+  if (propKey === 'PM_FILE_ID' && PM_FILE_ID) { try { var p0 = DriveApp.getFileById(PM_FILE_ID); if (!p0.isTrashed()) return p0; } catch (err) {} }
   var props = PropertiesService.getScriptProperties();
   var saved = props.getProperty(propKey);
   if (saved) { try { var f0 = DriveApp.getFileById(saved); if (!f0.isTrashed()) return f0; } catch (err) {} }
@@ -810,11 +853,16 @@ function pmReportHtml(list, remains) {
 // Webhook 不寫在程式裡(本檔放在公開的 GitHub)。訊息內容由伺服器依履歷產生,同一份履歷 30 秒內只送一次
 function dingSend(res, key) {
   var cache = CacheService.getScriptCache();
-  if (cache.get('ding_' + res.id)) throw new Error('剛剛已傳送過,請稍後再試');
+  // 檢查與標記在同一個鎖內完成,同時送出的請求不能一起通過(Claude Security F8)
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) throw new Error('系統忙碌中,請稍後再試');
+  try {
+    if (cache.get('ding_' + res.id)) throw new Error('剛剛已傳送過,請稍後再試');
+    cache.put('ding_' + res.id, '1', 30);
+  } finally { lock.releaseLock(); }
   var title = resumeTitleOf(res) + (res.author ? '_' + String(res.author).trim() : ''); // 連結名稱後加 _填表人
   var url = APP_URL + '#/v/' + encodeURIComponent(res.id) + '?k=' + encodeURIComponent(key);
   dingPost(title, '[' + title.replace(/[\[\]]/g, '') + '](' + url + ')');
-  cache.put('ding_' + res.id, '1', 30);
   return { ok: true, title: title };
 }
 // 由釘釘群組機器人傳 markdown 訊息;atMobiles:要 @ 的手機號碼(文字中也要有 @號碼)
@@ -884,7 +932,7 @@ var CAL_TAG = 'wl';
 
 function syncCalendar() {
   var lock = LockService.getScriptLock();
-  lock.waitLock(30000);
+  if (!lock.tryLock(10000)) throw new Error('日曆同步進行中,請稍後再試');
   try {
     var cals = CalendarApp.getCalendarsByName(CAL_NAME);
     if (!cals.length) throw new Error('找不到日曆「' + CAL_NAME + '」');
