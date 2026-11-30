@@ -456,7 +456,7 @@ function twHolidays(year) {
 function hoursNoticeMarkdown(mon, list, deadline, url) {
   var md = function (d) { return +d.slice(5, 7) + '/' + +d.slice(8); };
   // 姓名來自可編輯的「公司人員」表:只留中英文字、數字、空格與 .·-,其餘(markdown 符號、網址、換行)去掉(Claude Security F6)
-  var plain = function (s) { return String(s || '').replace(/[^㐀-鿿豈-﫿A-Za-z0-9 .·-]/g, '').replace(/\s+/g, ' ').trim().slice(0, 30); };
+  var plain = function (s) { return String(s || '').replace(/[^\u3400-\u9fff\uf900-\ufaffA-Za-z0-9 .\u00b7-]/g, '').replace(/\s+/g, ' ').trim().slice(0, 30); };
   var lines = list.map(function (p) { return '- ' + plain(p.name) + ':' + p.miss.length + ' 天(' + p.miss.map(md).join('、') + ')'; });
   return '### 【工時提報提醒】' + mon.replace('-', '/') + '\n\n以下同仁尚有工時未提報,請於 **' + HOURS_DEADLINE_DAYS + ' 天內(' + deadline + ' 前)**完成:\n\n' +
     lines.join('\n') + '\n\n若當天請假,請在工時統計頁的方框打勾。前往工時統計'; // 只留文字,不放連結
