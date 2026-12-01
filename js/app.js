@@ -3107,6 +3107,7 @@
     $('hsEmpty').hidden = !!rows.length;
     $('hsExport').disabled = $('hsErp').disabled = $('hsSum').disabled = !rows.length;
     renderErpDir();
+    renderStatsMissing(rg);
     const box = $('hsTable');
     box.innerHTML = '';
     if (!rows.length) return;
@@ -3117,6 +3118,50 @@
         h('td', {}, r.cat, r.fee ? h('small', {}, '歸屬 ' + r.fee) : ''),
         h('td', { class: r.dept === '外包' ? 'hs-out' : '' }, r.dept), h('td', {}, r.name, r.empNo ? h('small', {}, r.empNo) : ''), h('td', { class: 'num' }, fmtH(r.hours))))),
       h('tfoot', {}, h('tr', {}, h('td', { colspan: '4' }, '合計'), h('td', { class: 'num' }, fmtH(total))))));
+  }
+  // 待補工時人員名單:統計月份範圍內(到昨天為止)的上班日,公司人員(有 E-Mail、未勾免提報工時)沒有工時紀錄、也沒登記請假的日子
+  // 不受專案代號篩選影響(只要當天有任何工時紀錄就算已提報)
+  let hsMissSeq = 0;
+  const monthsOf = (rg) => { const out = []; for (let m = rg.from; m <= rg.to;) { out.push(m); const [y, mm] = m.split('-').map(Number); m = mm === 12 ? `${y + 1}-01` : `${y}-${pad(mm + 1)}`; } return out; };
+  async function renderStatsMissing(rg) {
+    const seq = ++hsMissSeq, box = $('hsMiss');
+    if (!box) return;
+    box.innerHTML = '';
+    box.append(h('div', { class: 'empty small' }, '計算中…'));
+    const book = S.data && S.data.book;
+    const off = new Set((book ? Hours.readOff(book) : []).map((x) => x.date));
+    const today = todayISO();
+    let days = [], exact = true;
+    for (const m of monthsOf(rg)) {
+      if (m > today.slice(0, 7)) break;
+      const w = await Hours.workdays(m, today, off);
+      days = days.concat(w.days);
+      exact = exact && w.exact;
+    }
+    if (seq !== hsMissSeq) return;
+    const lc = (s) => String(s || '').toLowerCase();
+    const recs = hoursList(), leaves = book ? Hours.readLeave(book) : [];
+    const people = staffList().filter((st) => st.email && st.name && !hasPerm(st.email, 'noReport'));
+    const list = [];
+    for (const st of people) {
+      const mine = (x) => (x.email ? lc(x.email) === lc(st.email) : x.name === st.name);
+      const done = Hours.reportedDays(recs.filter(mine));
+      const leave = new Set(leaves.filter(mine).map((x) => x.date));
+      const miss = days.filter((d) => !done.has(d) && !leave.has(d));
+      if (miss.length) list.push({ name: st.name, dept: st.dept || '', miss });
+    }
+    list.sort((a, b) => b.miss.length - a.miss.length || a.dept.localeCompare(b.dept, 'zh-Hant') || a.name.localeCompare(b.name, 'zh-Hant'));
+    box.innerHTML = '';
+    const scope = rangeText({ ...rg, code: '' });
+    const note = h('small', { class: 'hint' }, `${scope} 到昨天為止的上班日` + (exact ? '(已排除國定假日、公司假日與請假)' : '(行事曆暫時無法取得,只排除週六日、公司假日與請假)') + (rg.code ? ';不受專案代號篩選影響' : ''));
+    if (!days.length) return box.append(h('div', { class: 'empty small' }, '這個範圍還沒有需要提報的上班日'), note);
+    if (!list.length) return box.append(h('div', { class: 'empty small' }, '✅ 全員已提報'), note);
+    box.append(h('div', { class: 'count-line' }, `共 ${list.length} 人、${list.reduce((t, x) => t + x.miss.length, 0)} 天待補`),
+      h('table', { class: 'hr-table hs-miss' },
+        h('thead', {}, h('tr', {}, h('th', {}, '姓名/部門'), h('th', { class: 'num' }, '天數'), h('th', {}, '待補日期'))),
+        h('tbody', {}, ...list.map((x) => h('tr', {}, h('td', {}, h('b', {}, x.name), x.dept ? h('small', {}, x.dept) : ''),
+          h('td', { class: 'num' }, String(x.miss.length)), h('td', { class: 'hs-miss-days' }, x.miss.map(md).join('、')))))),
+      note);
   }
   async function saveXlsx(bytes, name) {
     const file = new File([bytes], name, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
