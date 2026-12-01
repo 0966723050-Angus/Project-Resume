@@ -439,7 +439,7 @@ function sendHoursNotice(test) {
     });
     return;
   }
-  if (list.length) dingPost('工時提報提醒', msg);
+  if (list.length) dingPost('專案履歷:工時提報提醒', msg);
   props.setProperty('HOURS_NOTICE_SENT', mon);
 }
 // 行政院人事行政總處行事曆的假日(yyyy-mm-dd);抓不到回傳 null(改用週六日)
@@ -459,7 +459,7 @@ function hoursNoticeMarkdown(mon, list, deadline, url) {
   var plain = function (s) { return String(s || '').replace(/[^\u3400-\u9fff\uf900-\ufaffA-Za-z0-9 .\u00b7-]/g, '').replace(/\s+/g, ' ').trim().slice(0, 30); };
   var lines = list.map(function (p) { return '- ' + plain(p.name) + ':' + p.miss.length + ' 天(' + p.miss.map(md).join('、') + ')'; });
   return '### 【工時提報提醒】' + mon.replace('-', '/') + '\n\n以下同仁尚有工時未提報,請於 **' + HOURS_DEADLINE_DAYS + ' 天內(' + deadline + ' 前)**完成:\n\n' +
-    lines.join('\n') + '\n\n若當天請假,請在工時統計頁的方框打勾。前往工時統計'; // 只留文字,不放連結
+    lines.join('\n') + '\n\n若當天請假,請在 ATK專案履歷 → 工時統計頁的方框打勾。'; // 只留文字,不放連結;要含機器人關鍵詞「專案履歷」,否則釘釘會拒絕
 }
 function holidaySet(list) {
   var set = {};
