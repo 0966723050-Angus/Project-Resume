@@ -3191,10 +3191,12 @@
     renderErpDir();
     return dir;
   }
+  // NA- 開頭的專案(非 ERP 專案)不寫入 ERP-WT.xlsx
+  const isNaCode = (c) => String(c || '').trim().toUpperCase().startsWith('NA-');
   function erpRows(rg) {
     const m = new Map();
     for (const r of hourStats(rg)) {
-      if (![1, 2].includes(r.fee) || !r.empNo) continue; // 只匯出費用歸屬 1(設計)、2(工程);無員工代號者不列入
+      if (![1, 2].includes(r.fee) || !r.empNo || isNaCode(r.code)) continue; // 只匯出費用歸屬 1(設計)、2(工程);無員工代號者、NA- 開頭的專案不列入
       const k = [r.code, r.fee, r.empNo].join('');
       const x = m.get(k) || { code: r.code, fee: r.fee, name: r.name, empNo: r.empNo, hours: 0 };
       x.hours += r.hours;
@@ -3207,9 +3209,9 @@
     const rg = hsRange();
     if (rg.from !== rg.to) return toast('ERP工時一次只能匯出單一月份,請將起訖設為同一個月', 4500);
     const rows = erpRows(rg);
-    if (!rows.length) return toast('這個範圍沒有可匯出的 ERP 工時(需有員工代號,且報工類別為設計/工程)', 4500);
-    const skipped = hourStats(rg).filter((r) => !r.fee || !r.empNo).length;
-    const note = skipped ? `(${skipped} 筆一般或無員工代號者未列入)` : '';
+    if (!rows.length) return toast('這個範圍沒有可匯出的 ERP 工時(需有員工代號、報工類別為設計/工程,且非 NA- 專案)', 4500);
+    const skipped = hourStats(rg).filter((r) => !r.fee || !r.empNo || isNaCode(r.code)).length;
+    const note = skipped ? `(${skipped} 筆一般、NA- 專案或無員工代號者未列入)` : '';
     const bytes = Exporter.erp(rows, rg.from + '-01');
     if (!canPickDir) { // 手機/不支援選資料夾:先存到雲端硬碟,電腦開啟工時統計頁時自動寫入指定資料夾
       try {
