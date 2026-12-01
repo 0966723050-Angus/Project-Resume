@@ -3840,5 +3840,27 @@
     if (rErr && !Drive.isSignedIn()) { $('welcomeMsg').textContent = rErr; toast(rErr, 5000); }
   })();
 
+  // 大標題以整個頁首寬度置中:左右按鈕寬度不同時,在較窄的一側補空白(不擠壓到標題文字)
+  (() => {
+    const hdr = document.querySelector('.app-header'), wrap = hdr && hdr.querySelector('.title-wrap'), h1 = $('pageTitle');
+    if (!wrap || !h1) return;
+    let raf = 0;
+    const balance = () => {
+      raf = 0;
+      wrap.style.paddingLeft = wrap.style.paddingRight = '0px';
+      const hr = hdr.getBoundingClientRect(), wr = wrap.getBoundingClientRect();
+      const diff = (wr.left - hr.left) - (hr.right - wr.right);
+      const slack = Math.max(0, wr.width - h1.scrollWidth);
+      const pad = Math.min(Math.abs(diff), slack) + 'px';
+      if (diff > 0) wrap.style.paddingRight = pad; else wrap.style.paddingLeft = pad;
+    };
+    const schedule = () => { if (!raf) raf = requestAnimationFrame(balance); };
+    new MutationObserver(schedule).observe(hdr, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['hidden', 'class'] });
+    new MutationObserver(schedule).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+    window.addEventListener('resize', schedule);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(schedule);
+    schedule();
+  })();
+
   window.__pr = { S, Store, commit, get editing() { return editing; } };
 })();
