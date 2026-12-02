@@ -3848,6 +3848,7 @@
     const balance = () => {
       raf = 0;
       wrap.style.paddingLeft = wrap.style.paddingRight = '0px';
+      if (document.body.classList.contains('full-title')) return; // 完整標題在第二列,不需補償
       const hr = hdr.getBoundingClientRect(), wr = wrap.getBoundingClientRect();
       const diff = (wr.left - hr.left) - (hr.right - wr.right);
       const slack = Math.max(0, wr.width - h1.scrollWidth);
