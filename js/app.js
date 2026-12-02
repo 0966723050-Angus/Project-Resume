@@ -1059,6 +1059,15 @@
     const t = [fmtDate(r.start), r.code, r.name].filter(Boolean).join(' ');
     return (t ? t + ' ' : '') + '專案履歷';
   }
+  // 履歷頁頁首:第一行「日期  專案代號」、第二行專案名稱(靠左)
+  function paintResumeTitle(r) {
+    const h1 = $('pageTitle');
+    const d = fmtDate(r.start).replace(/\/0(\d)/g, '/$1');
+    h1.textContent = '';
+    const l1 = h('span', { class: 't1' }, h('span', {}, d), h('span', {}, r.code || ''));
+    h1.append(l1, h('span', { class: 't2' }, r.name || '專案履歷'));
+    document.title = resumeTitle(r);
+  }
 
   function openResume(id) {
     let obj, isNew = false;
@@ -1078,6 +1087,7 @@
     editing = { type: 'resume', obj, snapshot: JSON.stringify(obj), isNew, createdHere: isNew, uploads: [] };
     $('deleteResume').hidden = !isAdmin() || isNew;
     showView('resumeView', { title: resumeTitle(obj), sub: authorLine(obj) + (isNew ? '(新增)' : ''), back: '#/', save: true, link: true });
+    paintResumeTitle(obj);
     $('linkBtn').hidden = true; // 編輯頁:不顯示 ‹ › 與複製連結,讓標題完整顯示
     renderResumeForm();
     markDirty();
@@ -1085,7 +1095,7 @@
 
   function renderResumeForm() {
     const obj = editing.obj;
-    const upTitle = () => setTitle(resumeTitle(obj), authorLine(obj));
+    const upTitle = () => { setTitle(resumeTitle(obj), authorLine(obj)); paintResumeTitle(obj); };
     let hoursAuto = obj.hours === '' || obj.hours == null;
     const hoursF = fText('報工時數', obj, 'hours', { inputmode: 'decimal', onChange: () => { hoursAuto = false; } });
     const hoursInp = hoursF.querySelector('input');
@@ -1193,6 +1203,7 @@
     replaceHash('#/r/' + encodeURIComponent(res.id));
     $('deleteResume').hidden = !isAdmin();
     setTitle(resumeTitle(res), authorLine(res));
+    paintResumeTitle(res);
     renderResumeForm();
     markDirty();
   }
@@ -1332,6 +1343,7 @@
   function renderResumeRead(r) {
     editing = null;
     showView('readView', { title: resumeTitle(r), sub: authorLine(r), back: S.public ? null : '#/', link: true });
+    paintResumeTitle(r);
     $('linkBtn').hidden = true; // 唯讀檢視:不顯示複製連結,讓標題完整顯示
     if (S.public) $('menuBtn').hidden = true; else renderResumeNav(r.id);
     $('readNote').textContent = '🔒 唯讀檢視' + (S.public ? '' : canEdit(r) ? '(要修改請從首頁查詢後開啟)' : isAuthor(r) ? '(已過建立當天,不可修改;如需修改請洽管理者)' : '');
