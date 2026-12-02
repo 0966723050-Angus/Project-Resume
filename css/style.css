@@ -53,16 +53,12 @@ a { color: inherit; }
 .title-wrap { flex: 1; min-width: 0; display: flex; justify-content: center; }
 .title-box { display: flex; flex-direction: column; align-items: flex-end; min-width: 0; max-width: 100%; }
 .app-header h1 { margin: 0; align-self: center; max-width: 100%; text-align: center; font-size: 22px; line-height: 1.25; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* 檔案更新時間等副標:固定在頁首右下角;頁首底部留空間給它,按鈕與標題在上方置中 */
-.app-header { padding-bottom: 14px; }
-.file-line { position: absolute; right: 12px; bottom: 2px; max-width: calc(100% - 24px); font-size: 11.5px; line-height: 1.3; opacity: .85; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.file-line:empty { display: none; }
-@media (max-width: 480px) { .app-header h1 { font-size: 19px; } .file-line { font-size: 11px; } }
+@media (max-width: 480px) { .app-header h1 { font-size: 19px; } }
+#menuBtn { width: 46px; height: 46px; font-size: 32px; line-height: 1; }
 #backBtn { width: 46px; height: 46px; font-size: 32px; line-height: 1; font-weight: 700; }
 body.full-title .app-header { height: auto; min-height: calc(var(--header-h) + env(safe-area-inset-top, 0px)); padding-top: calc(env(safe-area-inset-top, 0px) + 6px); padding-bottom: 6px; }
 body.full-title .app-header h1 { white-space: normal; overflow: visible; font-size: 18px; line-height: 1.3; overflow-wrap: anywhere; }
 body.full-title .title-box { width: 100%; }
-body.full-title .app-header { padding-bottom: 18px; }
 .icon-btn { width: 40px; height: 40px; border: 0; border-radius: 10px; background: transparent; font-size: 20px; cursor: pointer; flex: none; }
 .app-header .icon-btn { color: #fff; }
 .icon-btn:active { background: rgba(255,255,255,.15); }
@@ -87,7 +83,11 @@ body.full-title .app-header { padding-bottom: 18px; }
 .link-btn.danger { color: var(--danger); }
 
 /* ---------- 主要內容 ---------- */
-main { max-width: 900px; margin: 0 auto; padding: 12px 16px calc(96px + var(--safe-b)); }
+body { display: flex; flex-direction: column; }
+main { flex: 1 0 auto; width: 100%; max-width: 900px; margin: 0 auto; padding: 12px 16px 16px; }
+/* 檔案更新時間等副標:放在頁面最底下(底部留空間給右下角「＋ 新增」鍵) */
+.page-foot { padding: 6px 16px calc(84px + var(--safe-b)); text-align: center; font-size: 12px; color: var(--muted, #64748b); overflow-wrap: anywhere; }
+.page-foot:empty { padding-top: 0; }
 .welcome { display: flex; justify-content: center; padding-top: 6vh; }
 .welcome-card {
   width: 100%; max-width: 420px; background: var(--surface); border-radius: 18px; padding: 28px 22px;

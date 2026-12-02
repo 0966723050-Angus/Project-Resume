@@ -3854,7 +3854,7 @@
       const pad = Math.min(Math.abs(diff), slack) + 'px';
       if (diff > 0) wrap.style.paddingRight = pad; else wrap.style.paddingLeft = pad;
     };
-    const schedule = () => { if (!raf) raf = requestAnimationFrame(balance); };
+    const schedule = () => { if (!raf) raf = setTimeout(balance, 0); };
     new MutationObserver(schedule).observe(hdr, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['hidden', 'class'] });
     new MutationObserver(schedule).observe(document.body, { attributes: true, attributeFilter: ['class'] });
     window.addEventListener('resize', schedule);
