@@ -1541,11 +1541,32 @@
   };
 
   // ---------- 殘件項目 ----------
-  const LS_RP = 'pr_remain_project', LS_RS = 'pr_remain_status';
+  const LS_RP = 'pr_remain_project', LS_RS = 'pr_remain_status2', LS_RK = 'pr_remain_kind';
   const isOverdue = (r) => r.status !== 'Close' && r.due && r.due < todayISO();
+  // 追蹤/殘件事項清單:殘件 = Project Resume.xlsx 的殘件項目;追蹤 = Project Management.xlsx 各專案的追蹤事項(需專案管理檢視權限)
+  const trackOn = () => can('pmView') && !!(S.pm && S.pm.data);
+  function allRmItems() {
+    const out = [];
+    for (const r of S.data.remains) {
+      out.push({ kind: 'remain', r, code: r.code || '', name: r.name || '', status: r.status || 'Open', date: r.date || '', due: r.due || '',
+        title: r.problem || '(未填問題描述)', progress: r.progress, owner: r.owner, dept: r.dept, ecn: r.ecn === '是',
+        href: '#/remain/' + encodeURIComponent(r.id), editable: canEditRemain(), author: r.author, editor: r.editor, edited: r.edited });
+    }
+    if (trackOn()) {
+      for (const rec of S.pm.data.records) {
+        (rec.tracks || []).forEach((t, i) => {
+          if (!String(t.item || '').trim() && !String(t.progress || '').trim()) return;
+          out.push({ kind: 'track', code: rec.code || '', name: rec.name || '', status: String(t.status || '').toLowerCase() === 'close' ? 'Close' : 'Open', date: '', due: t.due || '',
+            title: t.item || '(未填追蹤確認事項)', progress: t.progress, owner: t.owner,
+            href: `#/pm/${rec._row}?from=remain&t=${i}`, editable: can('pmEdit') });
+        });
+      }
+    }
+    return out;
+  }
   function remainProjects() {
     const map = new Map();
-    for (const r of S.data.remains) if (r.code && !map.has(r.code)) map.set(r.code, r.name || '');
+    for (const it of allRmItems()) if (it.code && !map.has(it.code)) map.set(it.code, it.name || '');
     for (const p of projList()) if (p.code && map.has(p.code) && !map.get(p.code)) map.set(p.code, p.name);
     return [...map.entries()].sort((a, b) => newestFirst(a[0], b[0]));
   }
@@ -1554,67 +1575,85 @@
   const stampNow = () => { const t = new Date(); return `${todayISO()} ${pad(t.getHours())}:${pad(t.getMinutes())}`; };
   function fillRemainProjects(code) {
     const projects = remainProjects();
+    const all = allRmItems();
     const sel = $('rProject');
     sel.innerHTML = '';
     sel.append(h('option', { value: '' }, '全部專案'));
-    let shown = 0;
     for (const [c, n] of projects) {
-      const rs = S.data.remains.filter((r) => r.code === c);
-      const open = rs.filter((r) => (r.status || 'Open') !== 'Close').length;
+      const rs = all.filter((r) => r.code === c);
+      const open = rs.filter((r) => r.status !== 'Close').length;
       if (!S.rpAll && !open && c !== code) continue;
-      shown++;
       sel.append(h('option', { value: c }, `${c} ${n}(${open ? 'Open ' + open + ' / ' : '已結案 · '}${rs.length})`));
     }
     if (code && !projects.some(([c]) => c === code)) sel.append(h('option', { value: code }, `${code}(0)`));
     sel.append(h('option', { value: S.rpAll ? RP_OPEN : RP_ALL, 'data-reopen': '' }, S.rpAll ? '↩ 只顯示未結案專案' : '📂 顯示全部專案(含已結案)…'));
     sel.value = code;
   }
+  const RM_KINDS = [['', '全部'], ['track', '追蹤'], ['remain', '殘件']];
+  const RM_STATUS = [['Open', 'Open'], ['Close', 'Close'], ['', '全部']];
   function showRemainList(p) {
-    const projects = remainProjects();
     let code = p != null ? p : (ssGet(LS_RP) ?? '');
-    if (code && !projects.some(([c]) => c === code) && p == null) code = '';
+    if (code && !remainProjects().some(([c]) => c === code) && p == null) code = '';
     S.rpAll = false; // 每次進入頁面預設只列未結案專案
+    S.rmStatus = ssGet(LS_RS) ?? 'Open'; // 預設:所有專案中狀態為 Open 的事項
+    S.rmKind = ssGet(LS_RK) ?? '';
     fillRemainProjects(code);
     ssSet(LS_RP, code);
-    $('rStatus').value = ssGet(LS_RS) ?? 'Open'; // 預設:所有專案中狀態為 Open 的事項
     showView('remainView', { title: '追蹤/殘件事項', sub: fileLine() });
     renderRemainList();
+    // 追蹤事項來自專案管理檔:還沒載入時背景載入後再重畫
+    if (can('pmView') && !trackOn()) pmLoad(false, true).then(() => { if (!$('remainView').hidden) { fillRemainProjects($('rProject').value); renderRemainList(); } }).catch(() => {});
   }
-  function currentRemains() {
-    const code = $('rProject').value, st = $('rStatus').value;
-    return S.data.remains.filter((r) => (!code || r.code === code) && (!st || (r.status || 'Open') === st))
-      .sort((a, b) => (a.status === 'Close') - (b.status === 'Close') || String(b.date || '').localeCompare(String(a.date || '')));
+  function currentRemains({ ignoreKind = false, ignoreStatus = false } = {}) {
+    const code = $('rProject').value, st = S.rmStatus || '', kind = S.rmKind || '';
+    return allRmItems().filter((r) => (!code || r.code === code) && (ignoreStatus || !st || r.status === st) && (ignoreKind || !kind || r.kind === kind))
+      .sort((a, b) => (a.status === 'Close') - (b.status === 'Close') || String(b.date || b.due || '').localeCompare(String(a.date || a.due || '')));
+  }
+  function renderSeg(box, opts, cur, counts, onPick) {
+    box.innerHTML = '';
+    for (const [v, label] of opts) {
+      box.append(h('button', { type: 'button', class: cur === v ? 'on' : '', 'aria-pressed': cur === v ? 'true' : 'false', onclick: () => onPick(v) },
+        label, h('span', { class: 'seg-n' }, String(counts(v)))));
+    }
   }
   function renderRemainList() {
     // 從專案管理切過來時(且仍選同一專案)顯示「返回專案管理」
     $('backToPm').hidden = !(S.pmReturn && S.pmReturn.row && can('pmView') && $('rProject').value === S.pmReturn.code);
+    const showKind = can('pmView');
+    if (!showKind) S.rmKind = 'remain';
+    $('rKindRow').hidden = !showKind;
+    const byKind = currentRemains({ ignoreKind: true }), byStatus = currentRemains({ ignoreStatus: true });
+    renderSeg($('rKind'), RM_KINDS, S.rmKind || '', (v) => byKind.filter((r) => !v || r.kind === v).length, (v) => { S.rmKind = v; ssSet(LS_RK, v); renderRemainList(); });
+    renderSeg($('rStatus'), RM_STATUS, S.rmStatus || '', (v) => byStatus.filter((r) => !v || r.status === v).length, (v) => { S.rmStatus = v; ssSet(LS_RS, v); renderRemainList(); });
     const items = currentRemains();
     const box = $('remainList');
     box.innerHTML = '';
-    // 未選專案 = 全部專案
     $('remainHint').hidden = true;
-    $('exportRemain').disabled = !items.length;
-    $('remainEmpty').textContent = $('rProject').value ? '此專案沒有符合的殘件項目' : '目前沒有符合的事項';
+    $('exportRemain').disabled = !items.some((r) => r.kind === 'remain');
+    $('remainEmpty').textContent = '沒有符合條件的事項';
+    const allProj = !$('rProject').value;
     for (const r of items) {
-      const st = r.status || 'Open';
-      box.append(h('a', { class: 'card' + (st === 'Close' ? ' closed' : '') + (canEditRemain() ? '' : ' readonly'), href: '#/remain/' + encodeURIComponent(r.id) },
+      const st = r.status;
+      box.append(h('a', { class: 'card rm-card rm-' + r.kind + (st === 'Close' ? ' closed' : '') + (r.editable ? '' : ' readonly'), href: r.href },
         h('div', { class: 'card-top' },
           h('span', { class: 'status st-' + st.toLowerCase() }, st),
-          h('span', { class: 'date' }, fmtDate(r.date)),
-          r.ecn === '是' ? h('span', { class: 'chip ecn' }, 'ECN') : null,
-          h('span', { class: 'code small' }, r.code || '')),
-        h('div', { class: 'card-title t2' }, r.problem || '(未填問題描述)'),
+          h('span', { class: 'kind-chip k-' + r.kind }, r.kind === 'track' ? '追蹤' : '殘件'),
+          r.date ? h('span', { class: 'date' }, fmtDate(r.date)) : null,
+          r.ecn ? h('span', { class: 'chip ecn' }, 'ECN') : null,
+          h('span', { class: 'code small' }, r.code)),
+        allProj && r.name ? h('div', { class: 'rm-proj' }, r.name) : null,
+        h('div', { class: 'card-title t2' }, r.title),
         r.progress ? h('div', { class: 'ptext' }, '進度:' + r.progress) : null,
         h('div', { class: 'card-foot' },
           r.owner ? h('span', {}, '👤 ' + r.owner) : null,
           r.dept ? h('span', {}, r.dept) : null,
           r.due ? h('span', { class: isOverdue(r) ? 'overdue' : '' }, '期限 ' + fmtDate(r.due) + (isOverdue(r) ? '(逾期)' : '')) : null,
-          r.author ? h('span', { class: 'author' }, (canEditRemain() ? '' : '🔒 ') + '填表 ' + r.author) : null),
+          r.author ? h('span', { class: 'author' }, (r.editable ? '' : '🔒 ') + '填表 ' + r.author) : null),
         r.editor || r.edited ? h('div', { class: 'card-upd' }, '🕒 最後更新 ' + [r.editor, String(r.edited || '').replace(/-/g, '/')].filter(Boolean).join(' · ')) : null));
     }
     $('remainEmpty').hidden = items.length > 0;
-    const open = items.filter((r) => (r.status || 'Open') !== 'Close').length;
-    $('remainCount').textContent = `共 ${items.length} 筆,Open ${open} 筆`;
+    const nT = items.filter((r) => r.kind === 'track').length, nR = items.length - nT;
+    $('remainCount').textContent = `共 ${items.length} 筆` + (showKind ? `(追蹤 ${nT}、殘件 ${nR})` : '');
   }
   $('rProject').onchange = () => {
     const v = $('rProject').value;
@@ -1629,14 +1668,13 @@
   };
   $('rClear').onclick = () => { $('rProject').value = ''; remainProjectChanged(); };
   function remainProjectChanged() { ssSet(LS_RP, $('rProject').value); replaceHash('#/remain' + ($('rProject').value ? '?p=' + encodeURIComponent($('rProject').value) : '')); renderRemainList(); }
-  $('rStatus').onchange = () => { ssSet(LS_RS, $('rStatus').value); renderRemainList(); };
   $('addRemain').onclick = () => go('#/remain/new' + ($('rProject').value ? '?p=' + encodeURIComponent($('rProject').value) : ''));
   $('exportRemain').onclick = async () => {
-    const items = currentRemains();
-    if (!items.length) return toast('沒有可匯出的殘件項目');
+    const items = currentRemains().filter((r) => r.kind === 'remain').map((r) => r.r);
+    if (!items.length) return toast('沒有可匯出的殘件項目(追蹤事項請到專案管理匯出)');
     const code = $('rProject').value;
     const proj = code ? `${code} ${remainProjects().find(([c]) => c === code)?.[1] || ''}`.trim() : '全部專案';
-    const st = $('rStatus').value;
+    const st = S.rmStatus || '';
     const t = todayISO().replace(/-/g, '');
     const bytes = Exporter.build(items, `${proj} 殘件項目${st ? `(${st})` : ''}`);
     const name = `殘件項目_${(code || '全部').replace(/[\\/:*?"<>|]/g, '_')}_${t}.xlsx`;
@@ -2064,7 +2102,7 @@
     }
     editing = { type: 'pm', obj, snapshot: JSON.stringify(obj), isNew, uploads: [] };
     $('pmDelete').hidden = isNew || !can('pmEdit');
-    showView('pmEditView', { title: pmTitle(obj, isNew), sub: '', back: from === 'sum' ? SUM_HASH : '#/pm', save: can('pmEdit') });
+    showView('pmEditView', { title: pmTitle(obj, isNew), sub: '', back: from === 'sum' ? SUM_HASH : from === 'remain' ? '#/remain' : '#/pm', save: can('pmEdit') });
     S.pmTrackFilter = 'Open';
     S.pmFoldKeep = false;
     $('pmTrackSec').open = false; // 追蹤事項每次進入先收合

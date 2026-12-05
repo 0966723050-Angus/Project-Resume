@@ -124,12 +124,13 @@
 
     <!-- 殘件項目列表 -->
     <section id="remainView" class="view" hidden>
-      <div class="filter-bar">
-        <select id="rProject" aria-label="選擇專案"></select>
-        <button id="rClear" class="btn btn-ghost btn-sm" type="button">清除</button>
-        <select id="rStatus" aria-label="狀態" class="narrow">
-          <option value="">全部</option><option value="Open">Open</option><option value="Close">Close</option>
-        </select>
+      <div class="panel rm-filter">
+        <div class="filter-bar">
+          <select id="rProject" aria-label="選擇專案"></select>
+          <button id="rClear" class="btn btn-ghost btn-sm" type="button">清除</button>
+        </div>
+        <div class="rm-frow" id="rKindRow"><span class="rm-flabel">類別</span><div id="rKind" class="seg" role="group" aria-label="類別"></div></div>
+        <div class="rm-frow"><span class="rm-flabel">狀態</span><div id="rStatus" class="seg" role="group" aria-label="狀態"></div></div>
       </div>
       <button id="backToPm" class="btn btn-ghost wide back-pm" type="button" hidden>↩ 返回專案管理</button>
       <div class="toolbar">

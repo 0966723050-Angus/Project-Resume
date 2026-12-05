@@ -113,7 +113,21 @@ main { flex: 1 0 auto; width: 100%; max-width: 900px; margin: 0 auto; padding: 1
 }
 .filter-bar > select { flex: 1 1 auto; }
 .filter-bar > select.narrow { flex: 0 0 auto; width: 118px; }
-#remainView .filter-bar > select#rStatus { width: 84px; padding-left: 8px; padding-right: 4px; } /* 狀態欄縮小,專案欄放大 */
+/* 追蹤/殘件事項:篩選面板(專案一整列;類別、狀態為分段按鈕) */
+.rm-filter { padding: 12px; margin-bottom: 10px; }
+.rm-filter .filter-bar { margin-bottom: 10px; }
+.rm-frow { display: flex; align-items: center; gap: 10px; }
+.rm-frow + .rm-frow { margin-top: 8px; }
+.rm-flabel { flex: 0 0 auto; width: 34px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.seg { flex: 1 1 auto; display: flex; gap: 2px; padding: 3px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border); min-width: 0; }
+.seg button { flex: 1 1 0; min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 34px; border: 0; border-radius: 9px; background: transparent; font-size: 14px; font-weight: 600; color: var(--muted); cursor: pointer; white-space: nowrap; }
+.seg button.on { background: var(--surface); color: var(--primary); box-shadow: 0 1px 3px rgba(15, 23, 42, .15); }
+.seg .seg-n { font-size: 11.5px; font-weight: 700; min-width: 20px; padding: 0 6px; border-radius: 999px; background: rgba(100, 116, 139, .15); line-height: 18px; }
+.seg button.on .seg-n { background: var(--primary); color: var(--on-primary); }
+.kind-chip { font-size: 11.5px; font-weight: 700; padding: 1px 8px; border-radius: 999px; }
+.kind-chip.k-track { background: #dbeafe; color: #1e40af; }
+.kind-chip.k-remain { background: #fef3c7; color: #92400e; }
+.rm-proj { margin-top: 4px; font-size: 12.5px; color: var(--primary); font-weight: 600; overflow-wrap: anywhere; }
 .filter-code { flex: 1 1 auto; }
 .filter-code input { width: 100%; }
 .filter-bar.dates { font-size: 13px; color: var(--muted); }
