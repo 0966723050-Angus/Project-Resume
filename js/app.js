@@ -150,6 +150,8 @@
     $('backBtn').hidden = !back;
     $('backBtn').dataset.to = back || '';
     $('saveBtn').hidden = !save;
+    $('saveBtn').textContent = '儲存';
+    $('stageBtn').hidden = !(id === 'remainView' && S.ready && isAdmin());
     $('linkBtn').hidden = !link;
     $('dingBtn').hidden = !link || !CFG.SHARE_URL || !S.ready; // 發佈:只限登入的同仁(免登入檢視者不顯示)
     $('pmSumBtn').hidden = id !== 'pmListView';
@@ -1554,12 +1556,16 @@
         href: '#/remain/' + encodeURIComponent(r.id), editable: canEditRemain(), author: r.author, editor: r.editor, edited: r.edited });
     }
     if (trackOn()) {
+      const stg = new Map(stageList().map((e) => [`${e.row}/${e.ti}`, e]));
       for (const rec of S.pm.data.records) {
-        (rec.tracks || []).forEach((t, i) => {
+        (rec.tracks || []).forEach((t0, i) => {
+          const se = stg.get(`${rec._row}/${i}`);
+          const staged = se && se.code === (rec.code || '');
+          const t = staged ? { ...t0, ...se.data } : t0;
           if (!String(t.item || '').trim() && !String(t.progress || '').trim()) return;
           out.push({ kind: 'track', code: rec.code || '', name: rec.name || '', status: String(t.status || '').toLowerCase() === 'close' ? 'Close' : 'Open', date: '', due: t.due || '',
             title: t.item || '(未填追蹤確認事項)', progress: t.progress, owner: t.owner,
-            href: `#/track/${rec._row}/${i}`, editable: true });
+            href: `#/track/${rec._row}/${i}`, editable: true, staged });
         });
       }
     }
@@ -1602,6 +1608,13 @@
     ssSet(LS_RP, code);
     showView('remainView', { title: '追蹤/殘件事項', sub: fileLine() });
     renderRemainList();
+    paintStageBtn();
+    // 管理者:進入時背景讀最新檔案,看是否有新的暫存
+    if (isAdmin()) Drive.download(S.fileId).then(({ meta, bytes }) => {
+      if ($('remainView').hidden || editing) return;
+      S.meta = meta; S.data = Store.readAll(bytes);
+      paintStageBtn(); fillRemainProjects($('rProject').value); renderRemainList();
+    }).catch(() => {});
     // 追蹤事項來自專案管理檔:還沒載入時背景載入後再重畫
     if (!trackOn()) pmLoad(false, true).then(() => { if (!$('remainView').hidden) { fillRemainProjects($('rProject').value); renderRemainList(); } }).catch(() => {});
   }
@@ -1652,6 +1665,7 @@
         h('div', { class: 'card-top' },
           h('span', { class: 'status st-' + st.toLowerCase() }, st),
           h('span', { class: 'kind-chip k-' + r.kind }, r.kind === 'track' ? '追蹤' : '殘件'),
+          r.staged ? h('span', { class: 'kind-chip k-staged' }, '暫存中') : null,
           r.date ? h('span', { class: 'date' }, fmtDate(r.date)) : null,
           r.ecn ? h('span', { class: 'chip ecn' }, 'ECN') : null,
           allProj ? null : h('span', { class: 'code small' }, r.code)),
@@ -1704,19 +1718,32 @@
     toast('已匯出 ' + name);
   };
 
-  // ---------- 追蹤事項編輯(從追蹤/殘件頁進入;所有登入者可編輯,不經過專案管理頁) ----------
+  // ---------- 追蹤事項編輯(從追蹤/殘件頁進入;不經過專案管理頁) ----------
+  // 一般同仁:按「暫存」存到 Project Resume.xlsx 的「追蹤暫存」;管理者:按「儲存」直接寫入專案管理檔
+  // 管理者在追蹤/殘件頁頁首的「儲存」鍵(有暫存時亮起記號)把所有暫存回存到專案管理檔
+  const TRACK_KEYS = ['item', 'progress', 'owner', 'due', 'status'];
+  const stageList = () => (S.data && S.data.book ? TrackStage.read(S.data.book) : []);
+  const stageOf = (row, ti) => stageList().find((e) => e.row === Number(row) && e.ti === Number(ti));
+  const pickTrack = (t) => Object.fromEntries(TRACK_KEYS.map((k) => [k, String((t || {})[k] ?? '')]));
   async function openTrack(row, ti) {
     try { await pmLoad(); } catch (err) { toast('讀取專案管理檔失敗:' + errMsg(err), 6000); replaceHash('#/remain'); showRemainList(); return; }
     const rec = S.pm.data.records.find((x) => x._row === Number(row));
     const t = rec && rec.tracks[Number(ti)];
     if (!t) { toast('找不到此追蹤事項(可能已被修改或刪除,請重新載入)', 4000); replaceHash('#/remain'); showRemainList(); return; }
-    const obj = { ...blankTrack(), ...clone(t) };
-    editing = { type: 'track', obj, snapshot: JSON.stringify(obj), row: rec._row, ti: Number(ti), code: rec.code || '', base: JSON.stringify(t), uploads: [] };
+    const st = stageOf(row, ti);
+    const staged = st && st.code === (rec.code || '') ? st : null;
+    const obj = { ...blankTrack(), ...pickTrack(t), ...(staged ? staged.data : {}) };
+    editing = { type: 'track', obj, snapshot: JSON.stringify(obj), row: rec._row, ti: Number(ti), code: rec.code || '', base: JSON.stringify(pickTrack(t)), staged: !!staged, uploads: [] };
     showView('trackEditView', { title: '追蹤事項', sub: '', back: '#/remain', save: true });
+    $('saveBtn').textContent = isAdmin() ? '儲存' : '暫存';
     const h1 = $('pageTitle');
     h1.textContent = '';
     h1.append(h('span', { class: 't1' }, rec.code || '(未填代號)'), h('span', { class: 't2' }, rec.name || ''));
     document.title = ['追蹤事項', rec.code, rec.name].filter(Boolean).join(' ');
+    $('trackNote').textContent = staged
+      ? `📝 此事項有暫存的修改(${staged.by || ''} ${staged.time || ''}),${isAdmin() ? '按「儲存」會寫入專案管理並清除這筆暫存' : '尚待管理者確認後回存到專案管理'}`
+      : isAdmin() ? '' : '修改後按「暫存」,經管理者確認後回存到專案管理';
+    $('trackNote').hidden = !$('trackNote').textContent;
     const box = $('trackFields');
     box.innerHTML = '';
     box.append(
@@ -1727,28 +1754,100 @@
       fChips('狀態', obj, 'status', CFG.STATUS_OPTIONS));
     markDirty();
   }
-  async function saveTrack() {
+  // 一般同仁:暫存(同一則已有暫存時覆蓋,保留第一次暫存時的原內容)
+  async function stageTrack() {
     const e = editing;
-    busy('儲存追蹤事項…');
     try {
-      // 先讀最新的專案管理檔,只改這一則追蹤事項(其他欄位以雲端最新內容為準)
+      await commit('暫存追蹤事項…', (d) => {
+        const list = TrackStage.read(d.book);
+        const i = list.findIndex((x) => x.row === e.row && x.ti === e.ti);
+        const ent = { time: stampNow(), by: myStaffName(), code: e.code, row: e.row, ti: e.ti, base: i >= 0 ? list[i].base : JSON.parse(e.base), data: pickTrack(e.obj) };
+        if (i >= 0) list[i] = ent; else list.push(ent);
+        TrackStage.write(d.book, list);
+      });
+    } catch (err) { toast('暫存失敗:' + errMsg(err), 6000); return false; }
+    e.snapshot = JSON.stringify(e.obj);
+    e.staged = true;
+    markDirty();
+    toast('已暫存,待管理者確認後回存到專案管理', 3500);
+    return true;
+  }
+  // 把一則修改(只套用有變動的欄位)寫進專案管理檔的最新內容;回傳 null 表示該列已移動
+  function mergeTrack(fresh, ent) {
+    const cur = fresh && fresh.tracks[ent.ti];
+    if (!fresh || (fresh.code || '') !== ent.code || !cur) return null;
+    const next = { ...cur };
+    for (const k of TRACK_KEYS) if (String(ent.data[k] ?? '') !== String(ent.base[k] ?? '')) next[k] = ent.data[k];
+    return next;
+  }
+  async function saveTrack() {
+    if (!isAdmin()) return stageTrack();
+    const e = editing;
+    try {
       await pmLoad(true, true);
       const fresh = S.pm.data.records.find((x) => x._row === e.row);
-      const cur = fresh && fresh.tracks[e.ti];
-      if (!fresh || (fresh.code || '') !== e.code || !cur) throw new Error('專案管理檔中的這一列已被移動或刪除,請重新載入');
-      if (JSON.stringify(cur) !== e.base) throw new Error('這則追蹤事項已被其他人修改,請返回重新開啟後再編輯');
+      const next = mergeTrack(fresh, { code: e.code, ti: e.ti, base: e.staged ? {} : JSON.parse(e.base), data: pickTrack(e.obj) });
+      if (!next) throw new Error('專案管理檔中的這一列已被移動或刪除,請重新載入');
       const rec = clone(fresh);
-      rec.tracks[e.ti] = { ...cur, ...e.obj };
+      rec.tracks[e.ti] = next;
       await pmCommit('儲存追蹤事項…', { type: 'save', rec });
+      if (e.staged) await commit('清除暫存…', (d) => TrackStage.write(d.book, TrackStage.read(d.book).filter((x) => !(x.row === e.row && x.ti === e.ti))));
     } catch (err) { busy(''); toast('儲存失敗:' + errMsg(err), 6000); return false; }
-    busy('');
-    const t = S.pm.data.records.find((x) => x._row === e.row)?.tracks[e.ti];
-    e.base = JSON.stringify(t || e.obj);
+    e.base = JSON.stringify(pickTrack(e.obj));
+    e.staged = false;
     e.snapshot = JSON.stringify(e.obj);
+    $('trackNote').hidden = true;
     markDirty();
     toast('已儲存追蹤事項');
     return true;
   }
+  // 管理者:把全部暫存回存到專案管理檔
+  async function applyStaged() {
+    if (!isAdmin()) return;
+    try { await reload(); } catch (err) { return toast('讀取失敗:' + errMsg(err), 5000); }
+    const list = stageList();
+    paintStageBtn();
+    if (!list.length) { renderRemainList(); return toast('目前沒有暫存的追蹤事項'); }
+    const lines = list.map((x) => `・${x.code} 追蹤 ${x.ti + 1}(${x.by} ${x.time})`).join('\n');
+    if (!(await confirmYes('回存暫存的追蹤事項', `共 ${list.length} 筆暫存,確定回存到專案管理?\n${lines}`, '回存'))) return;
+    const done = [], skipped = [];
+    try {
+      await pmLoad(true, true);
+      const rows = [...new Set(list.map((x) => x.row))];
+      for (const row of rows) {
+        const ents = list.filter((x) => x.row === row).sort((a, b) => String(a.time).localeCompare(String(b.time)));
+        const fresh = S.pm.data.records.find((x) => x._row === row);
+        const rec = fresh ? clone(fresh) : null;
+        const ok = [];
+        for (const ent of ents) {
+          const next = mergeTrack(rec, ent);
+          if (next) { rec.tracks[ent.ti] = next; ok.push(ent); } else skipped.push(ent);
+        }
+        if (!ok.length) continue;
+        await pmCommit(`回存 ${rec.code}…`, { type: 'save', rec });
+        done.push(...ok);
+      }
+    } catch (err) { toast('回存中斷:' + errMsg(err) + (done.length ? `(已回存 ${done.length} 筆)` : ''), 7000); }
+    if (done.length) {
+      const key = (x) => `${x.row}/${x.ti}/${x.time}`;
+      const gone = new Set(done.map(key));
+      try { await commit('清除已回存的暫存…', (d) => TrackStage.write(d.book, TrackStage.read(d.book).filter((x) => !gone.has(key(x))))); } catch (err) { toast('清除暫存失敗:' + errMsg(err), 6000); }
+    }
+    paintStageBtn();
+    fillRemainProjects($('rProject').value);
+    renderRemainList();
+    if (skipped.length) await dialog('部分暫存未回存', `以下 ${skipped.length} 筆在專案管理檔中找不到對應的列(可能已移動或刪除),仍保留在暫存:\n` + skipped.map((x) => `・${x.code} 追蹤 ${x.ti + 1}(${x.by})`).join('\n'), [{ label: '知道了', value: true, cls: 'btn-primary' }]);
+    else if (done.length) toast(`已回存 ${done.length} 筆追蹤事項到專案管理`, 3500);
+  }
+  function paintStageBtn() {
+    const b = $('stageBtn');
+    b.hidden = !isAdmin() || $('remainView').hidden;
+    const n = stageList().length;
+    b.classList.toggle('dirty', n > 0);
+    b.title = n ? `有 ${n} 筆暫存的追蹤事項,按下回存到專案管理` : '目前沒有暫存的追蹤事項';
+    b.setAttribute('aria-label', n ? `儲存(${n} 筆暫存)` : '儲存');
+  }
+  $('stageBtn').onclick = applyStaged;
 
   // ---------- 殘件編輯 ----------
   // 權責區分清單:沒有「技術」時插在「電控」上面

@@ -40,6 +40,7 @@
     <button id="nextBtn" class="icon-btn nav-btn" type="button" aria-label="下一則" title="下一則" hidden>下一則</button>
     <button id="linkBtn" class="icon-btn" type="button" aria-label="複製連結" title="複製此專案履歷的連結" hidden>🔗</button>
     <button id="saveBtn" class="btn btn-save" type="button" hidden>儲存</button>
+    <button id="stageBtn" class="btn btn-save" type="button" hidden>儲存</button>
     <button id="dingBtn" class="btn btn-publish" type="button" title="由釘釘機器人把連結發佈到群組" hidden>發佈</button>
     <button id="pmSumBtn" class="btn btn-publish" type="button" title="未結案專案的現況、追蹤事項與殘件彙整" hidden>📊 彙整</button>
   </header>
@@ -146,6 +147,7 @@
     <!-- 追蹤事項編輯(從追蹤/殘件頁進入) -->
     <section id="trackEditView" class="view" hidden>
       <form autocomplete="off" onsubmit="return false">
+        <div id="trackNote" class="track-note" hidden></div>
         <div class="panel"><div class="panel-title">追蹤事項</div><div id="trackFields" class="fields"></div></div>
       </form>
     </section>
@@ -385,6 +387,7 @@
   <script src="js/worklist.js?v=dev"></script>
   <script src="js/perms.js?v=dev"></script>
   <script src="js/staff.js?v=dev"></script>
+  <script src="js/track-stage.js?v=dev"></script>
   <script src="js/hours.js?v=dev"></script>
   <script>
     // 本機測試:localhost 且網址帶 ?mock=1 時改用模擬雲端硬碟
