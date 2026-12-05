@@ -330,8 +330,8 @@
   const newestFirst = (a, b) => Store.compareCode(b, a); // 下拉選單:越新的專案排越上面
   const projDesc = () => projList().slice().sort((a, b) => newestFirst(a.code, b.code));
   function listValues(key) {
-    if (key === 'code') return projDesc().filter((p) => p.code).map((p) => ({ value: p.code, label: p.code, sub: p.name }));
-    if (key === 'name') return projDesc().filter((p) => p.name).map((p) => ({ value: p.name, label: p.name, sub: p.code }));
+    if (key === 'code') return projDesc().filter((p) => p.code).map((p) => ({ value: p.code, label: p.code, sub: p.name, subCls: 'pj-name' }));
+    if (key === 'name') return projDesc().filter((p) => p.name).map((p) => ({ value: p.name, label: p.name, sub: p.code, labelCls: 'pj-name' }));
     const L = key === 'dept' ? withTech(lists().dept || []) : lists()[key] || []; // 權責區分補「技術」
     return L.map((v) => ({ value: v, label: v }));
   }
@@ -411,7 +411,7 @@
       const on = p.sel.has(it.value);
       const row = h('div', { class: 'pick-item' + (on ? ' on' : '') },
         p.multi ? h('span', { class: 'check' }, on ? '☑' : '☐') : null,
-        h('span', { class: 'pick-text' }, h('b', {}, it.label), it.sub ? h('small', {}, it.sub) : null),
+        h('span', { class: 'pick-text' }, h('b', { class: it.labelCls || null }, it.label), it.sub ? h('small', { class: it.subCls || null }, it.sub) : null),
         // 專案清單只能刪除「支援專案」(其餘取自專案管理),且只限管理者
         p.editMode && (listKeyOf(p.key) !== 'project' || (can('settings') && (projList().find((x) => x[p.key] === it.value) || {}).support)) ? h('button', {
           type: 'button', class: 'del-btn', 'aria-label': '刪除', onclick: async (e) => {
@@ -505,7 +505,7 @@
   };
 
   // ---------- 表單欄位 ----------
-  function autoGrow(ta) { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight + 2, 360) + 'px'; }
+  function autoGrow(ta) { ta.style.height = 'auto'; ta.style.height = (ta.scrollHeight + 2) + 'px'; } // 隨內容長度往下長,不出現捲軸
   function field(label, control, extra) {
     return h('label', { class: 'field' }, h('span', { class: 'flabel' }, label), control, extra || null);
   }
@@ -1032,7 +1032,15 @@
     const r = S.data.resumes.find((x) => x.id === id);
     return (r && canEdit(r) ? '#/r/' : '#/v/') + encodeURIComponent(id);
   };
-  const renderResumeNav = (id) => renderNav(resumeResults().map((r) => r.id), id, resumeHref);
+  // 上一則 / 下一則:同專案代號的履歷依作業日期由舊到新切換(沒有專案代號時依查詢結果)
+  const renderResumeNav = (id) => {
+    const cur = S.data.resumes.find((r) => r.id === id);
+    const code = cur && String(cur.code || '').trim().toLowerCase();
+    const list = code
+      ? S.data.resumes.filter((r) => String(r.code || '').trim().toLowerCase() === code).sort((a, b) => String(a.start || '').localeCompare(String(b.start || '')) || String(a.id).localeCompare(String(b.id)))
+      : resumeResults().slice().reverse();
+    renderNav(list.map((r) => r.id), id, resumeHref);
+  };
 
   let filterTimer;
   $('fCode').oninput = () => { clearTimeout(filterTimer); filterTimer = setTimeout(renderList, 150); };
@@ -1088,7 +1096,8 @@
     $('deleteResume').hidden = !isAdmin() || isNew;
     showView('resumeView', { title: resumeTitle(obj), sub: authorLine(obj) + (isNew ? '(新增)' : ''), back: '#/', save: true, link: true });
     paintResumeTitle(obj);
-    $('linkBtn').hidden = true; // 編輯頁:不顯示 ‹ › 與複製連結,讓標題完整顯示
+    $('linkBtn').hidden = true; // 編輯頁:不顯示複製連結
+    if (!isNew) renderResumeNav(obj.id);
     renderResumeForm();
     markDirty();
   }
@@ -1204,6 +1213,7 @@
     $('deleteResume').hidden = !isAdmin();
     setTitle(resumeTitle(res), authorLine(res));
     paintResumeTitle(res);
+    renderResumeNav(res.id);
     renderResumeForm();
     markDirty();
   }

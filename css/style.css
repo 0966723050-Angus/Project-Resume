@@ -58,7 +58,9 @@ a { color: inherit; }
 #backBtn { width: 46px; height: 46px; font-size: 32px; line-height: 1; font-weight: 700; }
 /* 履歷編輯/檢視頁:第一行「日期  專案代號」、第二行專案名稱(靠左),下一列放返回鍵與儲存/發佈 */
 body.full-title .app-header { height: auto; flex-wrap: wrap; row-gap: 4px; padding-top: calc(env(safe-area-inset-top, 0px) + 8px); padding-bottom: 6px; }
-body.full-title .app-header > #menuBtn, body.full-title .app-header > #backBtn { margin-right: auto; }
+body.full-title .app-header > #saveBtn, body.full-title .app-header > #saveBtn[hidden] + #dingBtn { margin-left: auto; }
+body.full-title .app-header .nav-btn { width: auto; height: 36px; padding: 0 10px; font-size: 14px; font-weight: 600; border: 1px solid rgba(255,255,255,.6); border-radius: 18px; }
+.pick-text .pj-name { color: var(--primary); }
 body.full-title .title-wrap { order: -1; flex: 0 0 100%; justify-content: flex-start; padding: 0 6px !important; }
 body.full-title .title-box { width: 100%; align-items: flex-start; }
 body.full-title .app-header h1 { align-self: stretch; text-align: left; white-space: normal; overflow: visible; font-size: 18px; line-height: 1.35; overflow-wrap: anywhere; }
