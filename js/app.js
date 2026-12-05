@@ -1734,7 +1734,7 @@
     const st = stageOf(row, ti);
     const staged = st && st.code === (rec.code || '') ? st : null;
     const obj = { ...blankTrack(), ...pickTrack(t), ...(staged ? staged.data : {}) };
-    editing = { type: 'track', obj, snapshot: JSON.stringify(obj), row: rec._row, ti: Number(ti), code: rec.code || '', base: JSON.stringify(pickTrack(t)), staged: !!staged, uploads: [] };
+    editing = { type: 'track', obj, snapshot: JSON.stringify(obj), row: rec._row, ti: Number(ti), code: rec.code || '', base: JSON.stringify(pickTrack(t)), staged: !!staged, stage: staged ? { by: staged.by, time: staged.time, data: JSON.stringify(pickTrack(staged.data)) } : null, uploads: [] };
     showView('trackEditView', { title: '追蹤事項', sub: '', back: '#/remain', save: true });
     $('saveBtn').textContent = isAdmin() ? '儲存' : '暫存';
     const h1 = $('pageTitle');
@@ -1790,12 +1790,15 @@
       const next = mergeTrack(fresh, { code: e.code, ti: e.ti, base: e.staged ? {} : JSON.parse(e.base), data: pickTrack(e.obj) });
       if (!next) throw new Error('專案管理檔中的這一列已被移動或刪除,請重新載入');
       const rec = clone(fresh);
-      rec.tracks[e.ti] = { ...next, editor: myStaffName(), edited: stampNow() };
+      // 有暫存且管理者沒有再改內容 → 最後更新仍記暫存的同仁與時間;有改才記管理者
+      const keep = e.staged && e.stage && JSON.stringify(pickTrack(e.obj)) === e.stage.data;
+      rec.tracks[e.ti] = { ...next, editor: keep ? e.stage.by : myStaffName(), edited: keep ? e.stage.time : stampNow() };
       await pmCommit('儲存追蹤事項…', { type: 'save', rec });
       if (e.staged) await commit('清除暫存…', (d) => TrackStage.write(d.book, TrackStage.read(d.book).filter((x) => !(x.row === e.row && x.ti === e.ti))));
     } catch (err) { busy(''); toast('儲存失敗:' + errMsg(err), 6000); return false; }
     e.base = JSON.stringify(pickTrack(e.obj));
     e.staged = false;
+    e.stage = null;
     e.snapshot = JSON.stringify(e.obj);
     $('trackNote').hidden = true;
     markDirty();
