@@ -142,7 +142,7 @@
   }
 
   // ---------- 頁首 / 版面 ----------
-  const VIEWS = ['welcome', 'listView', 'resumeView', 'readView', 'remainView', 'remainEditView', 'pmListView', 'pmSumView', 'pmEditView', 'schedView', 'workView', 'ganttView', 'hoursView', 'hoursStatsView', 'hoursSumView', 'settingsView'];
+  const VIEWS = ['welcome', 'listView', 'resumeView', 'readView', 'remainView', 'remainEditView', 'trackEditView', 'pmListView', 'pmSumView', 'pmEditView', 'schedView', 'workView', 'ganttView', 'hoursView', 'hoursStatsView', 'hoursSumView', 'settingsView'];
   function showView(id, { title = 'ATK專案履歷', sub = '', back = null, save = false, link = false } = {}) {
     for (const v of VIEWS) $(v).hidden = v !== id;
     setTitle(title, sub);
@@ -158,7 +158,7 @@
       a.classList.toggle('active', (id === 'listView' && a.dataset.nav === 'list') || (id.startsWith('remain') && a.dataset.nav === 'remain') || (id === 'settingsView' && a.dataset.nav === 'settings') || ((id.startsWith('pm') || id === 'schedView') && a.dataset.nav === 'pm') || (id === 'workView' && a.dataset.nav === 'work') || (id === 'ganttView' && a.dataset.nav === 'gantt') || (id.startsWith('hours') && a.dataset.nav === 'hours'));
     }
     document.body.classList.toggle('wide-main', id === 'ganttView');
-    document.body.classList.toggle('full-title', id === 'resumeView' || id === 'readView' || id === 'pmEditView'); // 履歷編輯頁:標題可換行完整顯示 // 甘特圖用滿整個寬度
+    document.body.classList.toggle('full-title', id === 'resumeView' || id === 'readView' || id === 'pmEditView' || id === 'trackEditView'); // 履歷編輯頁:標題可換行完整顯示 // 甘特圖用滿整個寬度
     window.scrollTo(0, 0);
   }
   function setTitle(title, sub) {
@@ -236,6 +236,7 @@
     else if (parts[0] === 'r') openResume(parts[1] || 'new');
     else if (parts[0] === 'remain' && parts[1]) openRemain(parts[1], q.get('p'), q.get('from'));
     else if (parts[0] === 'remain') showRemainList(q.get('p'));
+    else if (parts[0] === 'track' && parts[1] && parts[2] != null) openTrack(parts[1], parts[2]);
     else if (parts[0] === 'settings' && can('settings')) showSettings();
     else if (parts[0] === 'pm' && can('pmView') && parts[1] === 'sum') showPmSum();
     else if (parts[0] === 'pm' && can('pmView')) (parts[1] && !(parts[1] === 'new' && !can('pmEdit')) ? openPm(parts[1], q) : showPmList());
@@ -1218,7 +1219,7 @@
     markDirty();
   }
 
-  $('saveBtn').onclick = () => (editing && editing.type === 'work' ? WorkList.save() : editing && editing.type === 'remain' ? saveRemain() : editing && editing.type === 'pm' ? savePm() : editing && editing.type === 'sched' ? saveSched() : saveResume());
+  $('saveBtn').onclick = () => (editing && editing.type === 'work' ? WorkList.save() : editing && editing.type === 'remain' ? saveRemain() : editing && editing.type === 'track' ? saveTrack() : editing && editing.type === 'pm' ? savePm() : editing && editing.type === 'sched' ? saveSched() : saveResume());
 
   // 複製連結(尚未儲存時先儲存):剪貼簿同時放「標題 + 連結」文字與超連結格式,
   // 貼到 LINE/Teams/Email 都會看到「日期 專案代號 專案名稱 專案履歷」;連結開啟為唯讀
@@ -1544,7 +1545,7 @@
   const LS_RP = 'pr_remain_project', LS_RS = 'pr_remain_status2', LS_RK = 'pr_remain_kind';
   const isOverdue = (r) => r.status !== 'Close' && r.due && r.due < todayISO();
   // 追蹤/殘件事項清單:殘件 = Project Resume.xlsx 的殘件項目;追蹤 = Project Management.xlsx 各專案的追蹤事項(需專案管理檢視權限)
-  const trackOn = () => can('pmView') && !!(S.pm && S.pm.data);
+  const trackOn = () => !!(S.pm && S.pm.data); // 追蹤事項:所有登入者都可看、可編輯(專案管理頁仍依權限)
   function allRmItems() {
     const out = [];
     for (const r of S.data.remains) {
@@ -1558,7 +1559,7 @@
           if (!String(t.item || '').trim() && !String(t.progress || '').trim()) return;
           out.push({ kind: 'track', code: rec.code || '', name: rec.name || '', status: String(t.status || '').toLowerCase() === 'close' ? 'Close' : 'Open', date: '', due: t.due || '',
             title: t.item || '(未填追蹤確認事項)', progress: t.progress, owner: t.owner,
-            href: `#/pm/${rec._row}?from=remain&t=${i}`, editable: can('pmEdit') });
+            href: `#/track/${rec._row}/${i}`, editable: true });
         });
       }
     }
@@ -1602,7 +1603,7 @@
     showView('remainView', { title: '追蹤/殘件事項', sub: fileLine() });
     renderRemainList();
     // 追蹤事項來自專案管理檔:還沒載入時背景載入後再重畫
-    if (can('pmView') && !trackOn()) pmLoad(false, true).then(() => { if (!$('remainView').hidden) { fillRemainProjects($('rProject').value); renderRemainList(); } }).catch(() => {});
+    if (!trackOn()) pmLoad(false, true).then(() => { if (!$('remainView').hidden) { fillRemainProjects($('rProject').value); renderRemainList(); } }).catch(() => {});
   }
   function currentRemains({ ignoreKind = false, ignoreStatus = false } = {}) {
     const code = $('rProject').value, st = S.rmStatus || '', kind = S.rmKind || '';
@@ -1620,8 +1621,8 @@
   function renderRemainList() {
     // 從專案管理切過來時(且仍選同一專案)顯示「返回專案管理」
     $('backToPm').hidden = !(S.pmReturn && S.pmReturn.row && can('pmView') && $('rProject').value === S.pmReturn.code);
-    const showKind = can('pmView');
-    if (!showKind) S.rmKind = 'remain';
+    const showKind = trackOn();
+    if (!showKind) S.rmKind = '';
     $('rKindRow').hidden = !showKind;
     const byKind = currentRemains({ ignoreKind: true }), byStatus = currentRemains({ ignoreStatus: true });
     renderSeg($('rKind'), RM_KINDS, S.rmKind || '', (v) => byKind.filter((r) => !v || r.kind === v).length, (v) => { S.rmKind = v; ssSet(LS_RK, v); renderRemainList(); });
@@ -1702,6 +1703,52 @@
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
     toast('已匯出 ' + name);
   };
+
+  // ---------- 追蹤事項編輯(從追蹤/殘件頁進入;所有登入者可編輯,不經過專案管理頁) ----------
+  async function openTrack(row, ti) {
+    try { await pmLoad(); } catch (err) { toast('讀取專案管理檔失敗:' + errMsg(err), 6000); replaceHash('#/remain'); showRemainList(); return; }
+    const rec = S.pm.data.records.find((x) => x._row === Number(row));
+    const t = rec && rec.tracks[Number(ti)];
+    if (!t) { toast('找不到此追蹤事項(可能已被修改或刪除,請重新載入)', 4000); replaceHash('#/remain'); showRemainList(); return; }
+    const obj = { ...blankTrack(), ...clone(t) };
+    editing = { type: 'track', obj, snapshot: JSON.stringify(obj), row: rec._row, ti: Number(ti), code: rec.code || '', base: JSON.stringify(t), uploads: [] };
+    showView('trackEditView', { title: '追蹤事項', sub: '', back: '#/remain', save: true });
+    const h1 = $('pageTitle');
+    h1.textContent = '';
+    h1.append(h('span', { class: 't1' }, rec.code || '(未填代號)'), h('span', { class: 't2' }, rec.name || ''));
+    document.title = ['追蹤事項', rec.code, rec.name].filter(Boolean).join(' ');
+    const box = $('trackFields');
+    box.innerHTML = '';
+    box.append(
+      fText('追蹤確認事項', obj, 'item', { multi: true }),
+      fText('進度與結果', obj, 'progress', { multi: true }),
+      fCombo('負責人', obj, 'owner', 'owner'),
+      fDate('期限', obj, 'due'),
+      fChips('狀態', obj, 'status', CFG.STATUS_OPTIONS));
+    markDirty();
+  }
+  async function saveTrack() {
+    const e = editing;
+    busy('儲存追蹤事項…');
+    try {
+      // 先讀最新的專案管理檔,只改這一則追蹤事項(其他欄位以雲端最新內容為準)
+      await pmLoad(true, true);
+      const fresh = S.pm.data.records.find((x) => x._row === e.row);
+      const cur = fresh && fresh.tracks[e.ti];
+      if (!fresh || (fresh.code || '') !== e.code || !cur) throw new Error('專案管理檔中的這一列已被移動或刪除,請重新載入');
+      if (JSON.stringify(cur) !== e.base) throw new Error('這則追蹤事項已被其他人修改,請返回重新開啟後再編輯');
+      const rec = clone(fresh);
+      rec.tracks[e.ti] = { ...cur, ...e.obj };
+      await pmCommit('儲存追蹤事項…', { type: 'save', rec });
+    } catch (err) { busy(''); toast('儲存失敗:' + errMsg(err), 6000); return false; }
+    busy('');
+    const t = S.pm.data.records.find((x) => x._row === e.row)?.tracks[e.ti];
+    e.base = JSON.stringify(t || e.obj);
+    e.snapshot = JSON.stringify(e.obj);
+    markDirty();
+    toast('已儲存追蹤事項');
+    return true;
+  }
 
   // ---------- 殘件編輯 ----------
   // 權責區分清單:沒有「技術」時插在「電控」上面
@@ -3866,7 +3913,7 @@
     updatePending = true;
     while (isDirty()) {
       await dialog('程式已更新', '「ATK專案履歷」有新版本,必須更新後才能繼續使用。\n目前有尚未儲存的修改,將先儲存再更新。', [{ label: '儲存並更新', value: true, cls: 'btn-primary' }]);
-      const ok = editing.type === 'work' ? await WorkList.save() : editing.type === 'remain' ? await saveRemain() : editing.type === 'pm' ? await savePm() : editing.type === 'sched' ? await saveSched() : await saveResume();
+      const ok = editing.type === 'work' ? await WorkList.save() : editing.type === 'remain' ? await saveRemain() : editing.type === 'track' ? await saveTrack() : editing.type === 'pm' ? await savePm() : editing.type === 'sched' ? await saveSched() : await saveResume();
       if (!ok) toast('儲存未完成,請處理後再按一次「儲存並更新」', 5000);
     }
     toast('程式已更新,正在重新載入…', 3000);
