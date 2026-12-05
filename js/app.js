@@ -1648,7 +1648,7 @@
           r.owner ? h('span', {}, '👤 ' + r.owner) : null,
           r.dept ? h('span', {}, r.dept) : null,
           r.due ? h('span', { class: isOverdue(r) ? 'overdue' : '' }, '期限 ' + fmtDate(r.due) + (isOverdue(r) ? '(逾期)' : '')) : null,
-          r.author ? h('span', { class: 'author' }, (r.editable ? '' : '🔒 ') + '填表 ' + r.author) : null),
+          r.editable ? null : h('span', { class: 'author' }, '🔒 唯讀')),
         r.editor || r.edited ? h('div', { class: 'card-upd' }, '🕒 最後更新 ' + [r.editor, String(r.edited || '').replace(/-/g, '/')].filter(Boolean).join(' · ')) : null));
     }
     $('remainEmpty').hidden = items.length > 0;
@@ -1797,15 +1797,15 @@
     }
     editing = { type: 'remain', obj, snapshot: JSON.stringify(obj), isNew, uploads: [] };
     const back = from === 'sum' ? SUM_HASH : '#/remain'; // 回清單時沿用原本的專案/狀態選擇
-    showView('remainEditView', { title: isNew ? '新增殘件' : '殘件項目', sub: [obj.code, obj.name, authorLine(obj)].filter(Boolean).join(' · '), back, save: true });
+    showView('remainEditView', { title: isNew ? '新增殘件' : '殘件項目', sub: [obj.code, obj.name].filter(Boolean).join(' · '), back, save: true });
     renderRemainForm();
     markDirty();
   }
   // 沒有修改權限的殘件 → 唯讀
   function viewRemain(r, from) {
     editing = null;
-    showView('readView', { title: '殘件項目', sub: [r.code, r.name, authorLine(r)].filter(Boolean).join(' · '), back: from === 'sum' ? SUM_HASH : '#/remain' });
-    $('readNote').textContent = '🔒 唯讀檢視(只有填表人或管理者可以修改)';
+    showView('readView', { title: '殘件項目', sub: [r.code, r.name].filter(Boolean).join(' · '), back: from === 'sum' ? SUM_HASH : '#/remain' });
+    $('readNote').textContent = '🔒 唯讀檢視(沒有殘件/追蹤事項的編輯權限)';
     const srcId = (/^(\S+)/.exec(r.src || '') || [])[1];
     const srcResume = srcId && S.data.resumes.find((x) => x.id === srcId);
     const body = $('readBody');
@@ -1813,7 +1813,7 @@
     body.append(h('div', { class: 'panel' },
       h('div', { class: 'ro-grid' },
         roField('日期', fmtDate(r.date)), roField('狀態', r.status || 'Open'), roField('專案代號', r.code), roField('專案名稱', r.name),
-        roField('ECN', r.ecn), roField('權責區分', r.dept), roField('負責人', r.owner), roField('改善期限', fmtDate(r.due)), roField('物料交期', fmtDate(r.matDate)), roField('物料狀態', r.matStatus), roField('填表人', r.author)),
+        roField('ECN', r.ecn), roField('權責區分', r.dept), roField('負責人', r.owner), roField('改善期限', fmtDate(r.due)), roField('物料交期', fmtDate(r.matDate)), roField('物料狀態', r.matStatus)),
       roField('線別 / 完工', lineSummary(r)),
       roField('問題描述', r.problem), roField('發生原因', r.cause), roField('暫定對策', r.temp), roField('永久對策', r.perm),
       roField('改善進度及結果', r.progress), roFiles('附件', r.files, false), roField('備註', r.note),
@@ -1873,7 +1873,7 @@
     editing.obj = clone(rec);
     editing.snapshot = JSON.stringify(editing.obj);
     replaceHash('#/remain/' + encodeURIComponent(rec.id));
-    setTitle('殘件項目', [rec.code, rec.name, authorLine(rec)].filter(Boolean).join(' · '));
+    setTitle('殘件項目', [rec.code, rec.name].filter(Boolean).join(' · '));
     if ($('backBtn').dataset.to !== SUM_HASH) $('backBtn').dataset.to = '#/remain?p=' + encodeURIComponent(rec.code);
     renderRemainForm(); // 欄位改綁到存檔後的新物件
     markDirty();
