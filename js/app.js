@@ -1567,7 +1567,7 @@
   function remainProjects() {
     const map = new Map();
     for (const it of allRmItems()) if (it.code && !map.has(it.code)) map.set(it.code, it.name || '');
-    for (const p of projList()) if (p.code && map.has(p.code) && !map.get(p.code)) map.set(p.code, p.name);
+    for (const p of projList()) if (p.code && map.has(p.code) && p.name) map.set(p.code, p.name); // 名稱以專案清單為準
     return [...map.entries()].sort((a, b) => newestFirst(a[0], b[0]));
   }
   // 專案選單:預設只列未結案的專案(還有 Open 事項);選單最後可切換顯示全部(含已結案)
@@ -1607,7 +1607,8 @@
   function currentRemains({ ignoreKind = false, ignoreStatus = false } = {}) {
     const code = $('rProject').value, st = S.rmStatus || '', kind = S.rmKind || '';
     return allRmItems().filter((r) => (!code || r.code === code) && (ignoreStatus || !st || r.status === st) && (ignoreKind || !kind || r.kind === kind))
-      .sort((a, b) => (a.status === 'Close') - (b.status === 'Close') || String(b.date || b.due || '').localeCompare(String(a.date || a.due || '')));
+      // 依專案合併:專案由新到舊,同專案內 Open 在前、再依日期由新到舊(追蹤與殘件混排)
+      .sort((a, b) => (a.code === b.code ? 0 : newestFirst(a.code, b.code)) || (a.status === 'Close') - (b.status === 'Close') || String(b.date || b.due || '').localeCompare(String(a.date || a.due || '')));
   }
   function renderSeg(box, opts, cur, counts, onPick) {
     box.innerHTML = '';
@@ -1632,16 +1633,27 @@
     $('exportRemain').disabled = !items.some((r) => r.kind === 'remain');
     $('remainEmpty').textContent = '沒有符合條件的事項';
     const allProj = !$('rProject').value;
+    let grp = null;
+    box.classList.toggle('grouped', allProj);
+    const pname = new Map(allProj ? remainProjects() : []);
     for (const r of items) {
       const st = r.status;
-      box.append(h('a', { class: 'card rm-card rm-' + r.kind + (st === 'Close' ? ' closed' : '') + (r.editable ? '' : ' readonly'), href: r.href },
+      if (allProj && (!grp || grp.code !== r.code)) { // 每個專案一個群組標題
+        const list = items.filter((x) => x.code === r.code);
+        const nT = list.filter((x) => x.kind === 'track').length;
+        grp = { code: r.code, box: h('div', { class: 'card-list' }) };
+        box.append(h('section', { class: 'rm-group' },
+          h('div', { class: 'rm-ghead' }, h('b', {}, r.code || '(未填專案代號)'), h('span', { class: 'rm-gname' }, pname.get(r.code) || r.name || ''),
+            h('span', { class: 'rm-gcount' }, `追蹤 ${nT}・殘件 ${list.length - nT}`)),
+          grp.box));
+      }
+      (grp ? grp.box : box).append(h('a', { class: 'card rm-card rm-' + r.kind + (st === 'Close' ? ' closed' : '') + (r.editable ? '' : ' readonly'), href: r.href },
         h('div', { class: 'card-top' },
           h('span', { class: 'status st-' + st.toLowerCase() }, st),
           h('span', { class: 'kind-chip k-' + r.kind }, r.kind === 'track' ? '追蹤' : '殘件'),
           r.date ? h('span', { class: 'date' }, fmtDate(r.date)) : null,
           r.ecn ? h('span', { class: 'chip ecn' }, 'ECN') : null,
-          h('span', { class: 'code small' }, r.code)),
-        allProj && r.name ? h('div', { class: 'rm-proj' }, r.name) : null,
+          allProj ? null : h('span', { class: 'code small' }, r.code)),
         h('div', { class: 'card-title t2' }, r.title),
         r.progress ? h('div', { class: 'ptext' }, '進度:' + r.progress) : null,
         h('div', { class: 'card-foot' },
