@@ -50,6 +50,7 @@ function doPost(e) {
     if (b.a === 'erp') return json(erpOut(String(b.key || ''), String(b.since || '')));
     if (b.a === 'tok') return json(tokenBroker(b));
     if (b.a === 'cal') { staffOf(b.token); return json(syncCalendar()); }
+    if (b.a === 'overdue') return json(dingOverdue(staffOf(b.token), !!b.preview));
     if (b.a === 'ding') { staffOf(b.token); return json(dingSend(findResume(String(b.id || ''), String(b.k || '')), String(b.k || ''))); }
     return json({ ok: false, error: '不支援的動作' });
   } catch (err) {
@@ -641,13 +642,14 @@ function isClosed(s) { return /^close$/i.test(String(s || '').trim()); }
 function overdueFrom(remainGrid, pmGrid, today) {
   var out = { remain: [], pm: [] };
   var rt = tableOf(remainGrid), rc = rt.col;
+  var rprog = rc['改善進度與結果'] || rc['改善進度及結果'];
   rt.rows.forEach(function (row) {
     if (isClosed(cellText(row, rc['狀態']))) return;
     var due = cellSerial(row, rc['改善期限']);
     var problem = cellText(row, rc['問題描述']);
     if (due == null || due >= today || !(problem || cellText(row, rc['專案代號']))) return;
     out.remain.push({
-      code: cellText(row, rc['專案代號']), name: cellText(row, rc['專案名稱']), item: problem,
+      code: cellText(row, rc['專案代號']), name: cellText(row, rc['專案名稱']), item: problem, progress: cellText(row, rprog),
       owner: cellText(row, rc['負責人']), due: serialYMD(due), days: today - due,
     });
   });
@@ -663,7 +665,7 @@ function overdueFrom(remainGrid, pmGrid, today) {
         var item = cellText(row, ci.item), progress = cellText(row, ci.progress);
         var due = cellSerial(row, ci.due);
         if (isClosed(cellText(row, ci.status)) || due == null || due >= today) continue;
-        out.pm.push({ code: code, name: name, batch: cellText(row, pc['批次']), item: item || progress || '(未填事項)', owner: cellText(row, ci.owner), due: serialYMD(due), days: today - due });
+        out.pm.push({ code: code, name: name, batch: cellText(row, pc['批次']), item: item || progress || '(未填事項)', progress: item ? progress : '', owner: cellText(row, ci.owner), due: serialYMD(due), days: today - due });
       }
     });
   }
@@ -864,6 +866,50 @@ function dingSend(res, key) {
   var url = APP_URL + '#/v/' + encodeURIComponent(res.id) + '?k=' + encodeURIComponent(key);
   dingPost(title, '[' + title.replace(/[\[\]]/g, '') + '](' + url + ')');
   return { ok: true, title: title };
+}
+// ---------- 逾期事項通知(追蹤/殘件頁「通知」鍵,只限管理者) ----------
+// 依負責人分組,把「改善期限 / 期限」已過、狀態不是 Close 的殘件與專案管理追蹤事項傳到釘釘群組
+// preview=true 只回傳訊息內容(不傳送);同一則 60 秒內只送一次
+function dingOverdue(email, preview) {
+  if (email !== String(Session.getEffectiveUser().getEmail() || '').toLowerCase()) throw new Error('只有管理者可以發送通知');
+  var pmFile = findByNames(PM_FILE_NAMES, 'PM_FILE_ID');
+  var r = overdueFrom(readGrid(getFile(), REMAIN_SHEET), pmFile ? readGrid(pmFile, PM_SHEET) : null, todaySerial());
+  var msg = overdueDingText(r);
+  if (!msg.count) return { ok: true, count: 0, owners: 0, text: '' };
+  if (!preview) {
+    var cache = CacheService.getScriptCache();
+    var lock = LockService.getScriptLock();
+    if (!lock.tryLock(10000)) throw new Error('系統忙碌中,請稍後再試');
+    try {
+      if (cache.get('ding_overdue')) throw new Error('剛剛已傳送過,請稍後再試');
+      cache.put('ding_overdue', '1', 60);
+    } finally { lock.releaseLock(); }
+    dingPost('專案履歷:逾期事項通知', msg.text);
+  }
+  return { ok: true, count: msg.count, owners: msg.owners, text: msg.text, sent: !preview };
+}
+// 純資料處理:依負責人分組產生 markdown(負責人可多位,以 、,;/& 分隔;沒填負責人的另列一組)
+function overdueDingText(r) {
+  var md = function (s) { return String(s || '').replace(/\s*\n\s*/g, ' ').trim(); };
+  var groups = {}, order = [];
+  var add = function (nm, x) { if (!groups[nm]) { groups[nm] = []; order.push(nm); } if (groups[nm].indexOf(x) < 0) groups[nm].push(x); };
+  var all = r.remain.map(function (x) { return { x: x, kind: '殘件' }; }).concat(r.pm.map(function (x) { return { x: x, kind: '追蹤事項' }; }));
+  all.forEach(function (o) {
+    var names = String(o.x.owner || '').split(/[、,，;；\/／&＆]+/).map(function (t) { return t.trim(); }).filter(Boolean);
+    if (!names.length) names = [''];
+    names.forEach(function (nm) { add(nm, o); });
+  });
+  order.sort(function (a, b) { return (a === '') - (b === ''); }); // 未填負責人放最後
+  var blocks = order.map(function (nm) {
+    var lines = [(nm ? '@' + md(nm) + ' ' : '(未填負責人)') + '以下事項已經超過截止日未完成', '請至專案履歷網站中更新'];
+    groups[nm].forEach(function (o) {
+      var x = o.x;
+      lines.push('「' + md(x.code || '(未填專案代號)') + '」「' + md(x.name || '') + '」');
+      lines.push('「' + md(x.item) + '」目前的進度:' + (x.progress ? md(x.progress) : '(未填)'));
+    });
+    return lines.join('  \n');
+  });
+  return { count: all.length, owners: order.filter(Boolean).length, text: blocks.join('\n\n---\n\n') };
 }
 // 由釘釘群組機器人傳 markdown 訊息;atMobiles:要 @ 的手機號碼(文字中也要有 @號碼)
 function dingPost(title, text, atMobiles) {

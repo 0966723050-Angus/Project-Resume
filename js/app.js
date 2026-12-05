@@ -152,6 +152,7 @@
     $('saveBtn').hidden = !save;
     $('saveBtn').textContent = '儲存';
     $('stageBtn').hidden = !(id === 'remainView' && S.ready && isAdmin());
+    $('notifyBtn').hidden = $('stageBtn').hidden || !CFG.SHARE_URL;
     $('linkBtn').hidden = !link;
     $('dingBtn').hidden = !link || !CFG.SHARE_URL || !S.ready; // 發佈:只限登入的同仁(免登入檢視者不顯示)
     $('pmSumBtn').hidden = id !== 'pmListView';
@@ -1852,6 +1853,22 @@
     b.setAttribute('aria-label', n ? `儲存(${n} 筆暫存)` : '儲存');
   }
   $('stageBtn').onclick = applyStaged;
+  // 管理者:把超過期限的追蹤/殘件事項依負責人發佈到釘釘群組(訊息由 Apps Script 依雲端檔案產生,先預覽再傳送)
+  $('notifyBtn').onclick = async () => {
+    if (!isAdmin()) return;
+    busy('整理逾期事項…');
+    let pv;
+    try { pv = await gasPost({ a: 'overdue', preview: true }); } catch (err) { busy(''); return toast('讀取失敗:' + errMsg(err), 6000); }
+    busy('');
+    if (pv.text == null) return toast('Apps Script 尚未更新為新版本(部署 → 管理部署作業 → 新版本)', 6000);
+    if (!pv.count) return toast('目前沒有超過期限的事項', 3000);
+    const preview = pv.text.replace(/ {2}\n/g, '\n').replace(/\n\n---\n\n/g, '\n\n');
+    if (!(await confirmYes('發佈逾期通知到釘釘', `共 ${pv.count} 項、${pv.owners} 位負責人,將由群組機器人發佈:\n\n${preview}`, '發佈'))) return;
+    busy('發佈到釘釘…');
+    try { await gasPost({ a: 'overdue' }); toast('✅ 已發佈逾期通知到釘釘群組', 3000); }
+    catch (err) { toast('發佈失敗:' + errMsg(err), 6000); }
+    finally { busy(''); }
+  };
 
   // ---------- 殘件編輯 ----------
   // 權責區分清單:沒有「技術」時插在「電控」上面

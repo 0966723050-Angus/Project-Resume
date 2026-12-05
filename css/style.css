@@ -129,7 +129,8 @@ main { flex: 1 0 auto; width: 100%; max-width: 900px; margin: 0 auto; padding: 1
 .kind-chip.k-remain { background: #fef3c7; color: #92400e; }
 .kind-chip.k-staged { background: #ede9fe; color: #5b21b6; }
 .track-note { margin: 0 0 10px; padding: 10px 12px; border-radius: 10px; background: #ede9fe; color: #4c1d95; font-size: 13.5px; line-height: 1.5; }
-#stageBtn { margin-left: auto; }
+#notifyBtn { margin-left: auto; }
+.app-header .btn.hdr-sm { min-height: 0; height: 32px; padding: 0 11px; font-size: 13.5px; border-radius: 9px; }
 #remainList.grouped { display: block; }
 .rm-group + .rm-group { margin-top: 16px; }
 .rm-ghead { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 8px; margin: 0 2px 8px; padding: 0 0 6px 10px; border-left: 4px solid var(--primary); border-bottom: 1px solid var(--border); }
