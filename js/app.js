@@ -1565,7 +1565,8 @@
           if (!String(t.item || '').trim() && !String(t.progress || '').trim()) return;
           out.push({ kind: 'track', code: rec.code || '', name: rec.name || '', status: String(t.status || '').toLowerCase() === 'close' ? 'Close' : 'Open', date: '', due: t.due || '',
             title: t.item || '(未填追蹤確認事項)', progress: t.progress, owner: t.owner,
-            href: `#/track/${rec._row}/${i}`, editable: true, staged });
+            href: `#/track/${rec._row}/${i}`, editable: true, staged,
+            editor: staged ? se.by : t0.editor, edited: staged ? se.time : t0.edited });
         });
       }
     }
@@ -1789,7 +1790,7 @@
       const next = mergeTrack(fresh, { code: e.code, ti: e.ti, base: e.staged ? {} : JSON.parse(e.base), data: pickTrack(e.obj) });
       if (!next) throw new Error('專案管理檔中的這一列已被移動或刪除,請重新載入');
       const rec = clone(fresh);
-      rec.tracks[e.ti] = next;
+      rec.tracks[e.ti] = { ...next, editor: myStaffName(), edited: stampNow() };
       await pmCommit('儲存追蹤事項…', { type: 'save', rec });
       if (e.staged) await commit('清除暫存…', (d) => TrackStage.write(d.book, TrackStage.read(d.book).filter((x) => !(x.row === e.row && x.ti === e.ti))));
     } catch (err) { busy(''); toast('儲存失敗:' + errMsg(err), 6000); return false; }
@@ -1821,7 +1822,7 @@
         const ok = [];
         for (const ent of ents) {
           const next = mergeTrack(rec, ent);
-          if (next) { rec.tracks[ent.ti] = next; ok.push(ent); } else skipped.push(ent);
+          if (next) { rec.tracks[ent.ti] = { ...next, editor: ent.by, edited: ent.time }; ok.push(ent); } else skipped.push(ent);
         }
         if (!ok.length) continue;
         await pmCommit(`回存 ${rec.code}…`, { type: 'save', rec });
@@ -2449,6 +2450,9 @@
     const rec = clone(obj);
     // 空白的追蹤事項(只剩預設狀態)不寫入
     // 新增後沒填任何內容的追蹤事項不寫入;原本就有的(例如只有「狀態」)保留
+    // 有修改的追蹤事項記下最後更新人 / 時間
+    const orig = JSON.parse(editing.snapshot).tracks || [];
+    rec.tracks.forEach((t, i) => { if (!orig[i] || TRACK_KEYS.some((k) => String(t[k] ?? '') !== String(orig[i][k] ?? ''))) { t.editor = myStaffName(); t.edited = stampNow(); } });
     rec.tracks = rec.tracks.filter((t) => t._loaded || t.item || t.progress || t.due).map(({ _loaded, ...t }) => t);
     try {
       await pmCommit('儲存專案管理…', { type: 'save', rec });
