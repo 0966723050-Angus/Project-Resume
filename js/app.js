@@ -158,7 +158,7 @@
       a.classList.toggle('active', (id === 'listView' && a.dataset.nav === 'list') || (id.startsWith('remain') && a.dataset.nav === 'remain') || (id === 'settingsView' && a.dataset.nav === 'settings') || ((id.startsWith('pm') || id === 'schedView') && a.dataset.nav === 'pm') || (id === 'workView' && a.dataset.nav === 'work') || (id === 'ganttView' && a.dataset.nav === 'gantt') || (id.startsWith('hours') && a.dataset.nav === 'hours'));
     }
     document.body.classList.toggle('wide-main', id === 'ganttView');
-    document.body.classList.toggle('full-title', id === 'resumeView' || id === 'readView'); // 履歷編輯頁:標題可換行完整顯示 // 甘特圖用滿整個寬度
+    document.body.classList.toggle('full-title', id === 'resumeView' || id === 'readView' || id === 'pmEditView'); // 履歷編輯頁:標題可換行完整顯示 // 甘特圖用滿整個寬度
     window.scrollTo(0, 0);
   }
   function setTitle(title, sub) {
@@ -1983,7 +1983,6 @@
       .filter((r) => (!q || pmMatch(r, q)) && (!openOnly || r.closed !== '是'))
       .sort((a, b) => Store.compareCode(a.code, b.code) || (Number(a.batch) || 0) - (Number(b.batch) || 0) || a._row - b._row);
   }
-  const renderPmNav = (row) => renderNav(pmResults().map((r) => r._row), row, (r) => '#/pm/' + r);
   let pmTimer;
   $('pmSearch').oninput = () => { $('pmPick').value = ''; clearTimeout(pmTimer); pmTimer = setTimeout(renderPmList, 150); };
   $('pmPick').onchange = () => { $('pmSearch').value = $('pmPick').value; renderPmList(); };
@@ -2057,11 +2056,11 @@
     }
     editing = { type: 'pm', obj, snapshot: JSON.stringify(obj), isNew, uploads: [] };
     $('pmDelete').hidden = isNew || !can('pmEdit');
-    showView('pmEditView', { title: pmTitle(obj, isNew), sub: obj.name || '', back: from === 'sum' ? SUM_HASH : '#/pm', save: can('pmEdit') });
+    showView('pmEditView', { title: pmTitle(obj, isNew), sub: '', back: from === 'sum' ? SUM_HASH : '#/pm', save: can('pmEdit') });
     S.pmTrackFilter = 'Open';
     S.pmFoldKeep = false;
     $('pmTrackSec').open = false; // 追蹤事項每次進入先收合
-    if (!isNew && from !== 'sum') renderPmNav(obj._row);
+    paintPmTitle(obj, isNew);
     renderPmForm();
     markDirty();
     if (ti != null && ti !== '') {
@@ -2106,10 +2105,17 @@
   };
   // 頁首:第一行專案代號、第二行專案名稱(手機寬度不夠時才看得完整)
   const pmTitle = (o, isNew) => (isNew && !o.code ? '新增專案' : o.code || '(未填代號)');
+  // 專案管理編輯頁頁首:第一行專案代號、第二行專案名稱(靠左),不顯示 ‹ ›
+  function paintPmTitle(o, isNew) {
+    const h1 = $('pageTitle');
+    h1.textContent = '';
+    h1.append(h('span', { class: 't1' }, pmTitle(o, isNew)), h('span', { class: 't2' }, o.name || ''));
+    document.title = [pmTitle(o, isNew), o.name].filter(Boolean).join(' ');
+  }
 
   function renderPmForm() {
     const obj = editing.obj;
-    const upTitle = () => { setTitle(pmTitle(obj, editing.isNew), obj.name || ''); updatePmRemainBtn(); };
+    const upTitle = () => { setTitle(pmTitle(obj, editing.isNew), ''); paintPmTitle(obj, editing.isNew); updatePmRemainBtn(); };
     // 專案代號 → 帶入專案名稱與年度
     const findName = (code) => {
       const c = String(code || '').trim().toLowerCase();
@@ -2251,9 +2257,9 @@
     for (const t of editing.obj.tracks) t._loaded = true;
     editing.snapshot = JSON.stringify(editing.obj);
     replaceHash('#/pm/' + saved._row);
-    renderPmNav(saved._row);
     $('pmDelete').hidden = false;
-    setTitle(pmTitle(saved, false), saved.name || '');
+    setTitle(pmTitle(saved, false), '');
+    paintPmTitle(saved, false);
     renderPmForm();
     markDirty();
     toast('✅ 已儲存到雲端硬碟');

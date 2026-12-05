@@ -65,6 +65,7 @@ body.full-title .app-header h1 { align-self: stretch; text-align: left; white-sp
 body.full-title .app-header h1 .t1, body.full-title .app-header h1 .t2 { display: block; }
 body.full-title .app-header h1 .t1 span + span { margin-left: 1.4em; }
 body.full-title .app-header h1 .t2 { font-size: 16px; font-weight: 600; opacity: .95; }
+body.full-title .app-header h1 .t2:empty { display: none; }
 .icon-btn { width: 40px; height: 40px; border: 0; border-radius: 10px; background: transparent; font-size: 20px; cursor: pointer; flex: none; }
 .app-header .icon-btn { color: #fff; }
 .icon-btn:active { background: rgba(255,255,255,.15); }
