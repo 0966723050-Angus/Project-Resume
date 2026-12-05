@@ -113,6 +113,7 @@ main { flex: 1 0 auto; width: 100%; max-width: 900px; margin: 0 auto; padding: 1
 }
 .filter-bar > select { flex: 1 1 auto; }
 .filter-bar > select.narrow { flex: 0 0 auto; width: 118px; }
+#remainView .filter-bar > select#rStatus { width: 84px; padding-left: 8px; padding-right: 4px; } /* 狀態欄縮小,專案欄放大 */
 .filter-code { flex: 1 1 auto; }
 .filter-code input { width: 100%; }
 .filter-bar.dates { font-size: 13px; color: var(--muted); }

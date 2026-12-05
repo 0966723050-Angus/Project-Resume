@@ -1541,7 +1541,7 @@
   };
 
   // ---------- 殘件項目 ----------
-  const LS_RP = 'pr_remain_project';
+  const LS_RP = 'pr_remain_project', LS_RS = 'pr_remain_status';
   const isOverdue = (r) => r.status !== 'Close' && r.due && r.due < todayISO();
   function remainProjects() {
     const map = new Map();
@@ -1556,7 +1556,7 @@
     const projects = remainProjects();
     const sel = $('rProject');
     sel.innerHTML = '';
-    sel.append(h('option', { value: '' }, S.rpAll ? '請選擇專案(全部)…' : '請選擇專案(未結案)…'));
+    sel.append(h('option', { value: '' }, '全部專案'));
     let shown = 0;
     for (const [c, n] of projects) {
       const rs = S.data.remains.filter((r) => r.code === c);
@@ -1566,7 +1566,6 @@
       sel.append(h('option', { value: c }, `${c} ${n}(${open ? 'Open ' + open + ' / ' : '已結案 · '}${rs.length})`));
     }
     if (code && !projects.some(([c]) => c === code)) sel.append(h('option', { value: code }, `${code}(0)`));
-    if (!S.rpAll && !shown) sel.append(h('option', { value: '', disabled: true }, '(目前沒有未結案的專案)'));
     sel.append(h('option', { value: S.rpAll ? RP_OPEN : RP_ALL, 'data-reopen': '' }, S.rpAll ? '↩ 只顯示未結案專案' : '📂 顯示全部專案(含已結案)…'));
     sel.value = code;
   }
@@ -1577,13 +1576,13 @@
     S.rpAll = false; // 每次進入頁面預設只列未結案專案
     fillRemainProjects(code);
     ssSet(LS_RP, code);
+    $('rStatus').value = ssGet(LS_RS) ?? 'Open'; // 預設:所有專案中狀態為 Open 的事項
     showView('remainView', { title: '追蹤/殘件事項', sub: fileLine() });
     renderRemainList();
   }
   function currentRemains() {
     const code = $('rProject').value, st = $('rStatus').value;
-    if (!code) return [];
-    return S.data.remains.filter((r) => r.code === code && (!st || (r.status || 'Open') === st))
+    return S.data.remains.filter((r) => (!code || r.code === code) && (!st || (r.status || 'Open') === st))
       .sort((a, b) => (a.status === 'Close') - (b.status === 'Close') || String(b.date || '').localeCompare(String(a.date || '')));
   }
   function renderRemainList() {
@@ -1592,11 +1591,10 @@
     const items = currentRemains();
     const box = $('remainList');
     box.innerHTML = '';
-    // 殘件頁不列出全部項目:選擇專案後才顯示
-    const chosen = !!$('rProject').value;
-    $('remainHint').hidden = chosen;
-    $('exportRemain').disabled = !chosen;
-    if (!chosen) { $('remainEmpty').hidden = true; $('remainCount').textContent = ''; return; }
+    // 未選專案 = 全部專案
+    $('remainHint').hidden = true;
+    $('exportRemain').disabled = !items.length;
+    $('remainEmpty').textContent = $('rProject').value ? '此專案沒有符合的殘件項目' : '目前沒有符合的事項';
     for (const r of items) {
       const st = r.status || 'Open';
       box.append(h('a', { class: 'card' + (st === 'Close' ? ' closed' : '') + (canEditRemain() ? '' : ' readonly'), href: '#/remain/' + encodeURIComponent(r.id) },
@@ -1631,7 +1629,7 @@
   };
   $('rClear').onclick = () => { $('rProject').value = ''; remainProjectChanged(); };
   function remainProjectChanged() { ssSet(LS_RP, $('rProject').value); replaceHash('#/remain' + ($('rProject').value ? '?p=' + encodeURIComponent($('rProject').value) : '')); renderRemainList(); }
-  $('rStatus').onchange = renderRemainList;
+  $('rStatus').onchange = () => { ssSet(LS_RS, $('rStatus').value); renderRemainList(); };
   $('addRemain').onclick = () => go('#/remain/new' + ($('rProject').value ? '?p=' + encodeURIComponent($('rProject').value) : ''));
   $('exportRemain').onclick = async () => {
     const items = currentRemains();
@@ -1760,7 +1758,7 @@
       obj = clone(r);
     }
     editing = { type: 'remain', obj, snapshot: JSON.stringify(obj), isNew, uploads: [] };
-    const back = from === 'sum' ? SUM_HASH : '#/remain' + (obj.code ? '?p=' + encodeURIComponent(obj.code) : '');
+    const back = from === 'sum' ? SUM_HASH : '#/remain'; // 回清單時沿用原本的專案/狀態選擇
     showView('remainEditView', { title: isNew ? '新增殘件' : '殘件項目', sub: [obj.code, obj.name, authorLine(obj)].filter(Boolean).join(' · '), back, save: true });
     renderRemainForm();
     markDirty();
@@ -1768,7 +1766,7 @@
   // 沒有修改權限的殘件 → 唯讀
   function viewRemain(r, from) {
     editing = null;
-    showView('readView', { title: '殘件項目', sub: [r.code, r.name, authorLine(r)].filter(Boolean).join(' · '), back: from === 'sum' ? SUM_HASH : '#/remain' + (r.code ? '?p=' + encodeURIComponent(r.code) : '') });
+    showView('readView', { title: '殘件項目', sub: [r.code, r.name, authorLine(r)].filter(Boolean).join(' · '), back: from === 'sum' ? SUM_HASH : '#/remain' });
     $('readNote').textContent = '🔒 唯讀檢視(只有填表人或管理者可以修改)';
     const srcId = (/^(\S+)/.exec(r.src || '') || [])[1];
     const srcResume = srcId && S.data.resumes.find((x) => x.id === srcId);
