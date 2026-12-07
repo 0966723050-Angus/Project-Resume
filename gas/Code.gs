@@ -385,6 +385,93 @@ function overdueByOwner(r, staffGrid) {
   return { mails: mails, unknown: Object.keys(unknown) };
 }
 
+// ── 每週三 08:30 待補訂單通知 ──
+// 啟用:在編輯器選函式 installOrderNotice → 執行一次。測試:執行 testOrderNotice(只寄給管理者預覽)
+// 履歷中有專案代號 NA-0000012 的項目時,寄給「設定 → 權限 → 通知 → 補訂單通知」有勾選的人;沒有項目就不寄
+var ORDER_CODE = 'NA-0000012';
+var ORDER_INTRO = '系統檢知下面作業補訂單並更新專案代號\n請業務單位儘速處理。';
+function installOrderNotice() {
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (['orderNoticePlan', 'orderNotice'].indexOf(t.getHandlerFunction()) >= 0) ScriptApp.deleteTrigger(t);
+  });
+  // 週三 7 點多排好當天 08:30 的單次排程
+  ScriptApp.newTrigger('orderNoticePlan').timeBased().onWeekDay(ScriptApp.WeekDay.WEDNESDAY).atHour(7).inTimezone(TZ).create();
+}
+function orderNoticePlan() {
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'orderNotice') ScriptApp.deleteTrigger(t); });
+  var at = new Date(Utilities.formatDate(new Date(), TZ, "yyyy-MM-dd'T'08:30:00") + '+08:00');
+  if (at.getTime() > Date.now()) ScriptApp.newTrigger('orderNotice').timeBased().at(at).create();
+  else orderNotice();
+}
+function orderNotice() { sendOrderNotice(false); }
+function testOrderNotice() { sendOrderNotice(true); }
+function sendOrderNotice(test) {
+  var file = getFile();
+  var parts = {};
+  Utilities.unzip(file.getBlob().setContentType('application/zip')).forEach(function (b) { parts[b.getName()] = b; });
+  var text = function (name) { return parts[name] ? parts[name].getDataAsString('UTF-8') : null; };
+  var list = pendingOrdersFrom(parseSheet(text('xl/workbook.xml'), text('xl/_rels/workbook.xml.rels'), text('xl/sharedStrings.xml'), text, SHEET));
+  if (!list.length) return;
+  var to = [];
+  try { to = orderRecipients(readGrid(file, PERM_SHEET)); } catch (err) { /* 還沒有權限表 */ }
+  var items = list.map(orderItem);
+  var note = test ? '[測試] 正式寄送收件人:' + (to.join('、') || '(尚未設定)') : '';
+  if (!test && !to.length) { Logger.log('待補訂單 ' + list.length + ' 項,但沒有人勾選「補訂單通知」'); return; }
+  MailApp.sendEmail({
+    to: test ? NOTIFY_TO || Session.getEffectiveUser().getEmail() : to.join(','),
+    subject: (test ? '[測試] ' : '') + '待補訂單項目',
+    body: orderText(items) + (note ? '\n\n' + note : ''),
+    htmlBody: orderHtml(items) + (note ? '<p>' + htmlEsc(note) + '</p>' : ''),
+    name: 'ATK專案履歷',
+  });
+}
+// 一份履歷可能有多列(每個問題一列):同編號只列一次,新 → 舊
+function pendingOrdersFrom(rows) {
+  var seen = {};
+  return rows.filter(function (r) {
+    if (String(r.code).trim().toUpperCase() !== ORDER_CODE || (r.id && seen[r.id])) return false;
+    seen[r.id] = true;
+    return true;
+  }).sort(function (a, b) { return String(b.start).localeCompare(String(a.start)); });
+}
+// 日期/作業廠區/作業人數/報工時數/履歷連結(分享連結,免登入檢視)
+var ORDER_HEAD = ['日期', '作業廠區', '作業人數', '報工時數', '履歷連結'];
+function orderItem(r) {
+  return {
+    date: String(r.start).slice(0, 10).replace(/-/g, '/') || '—',
+    plant: r.plant || '—',
+    people: headCount(r.members),
+    hours: r.hours === '' || r.hours == null ? '—' : String(r.hours),
+    url: APP_URL + '#/v/' + encodeURIComponent(r.id) + (r.shareKey ? '?k=' + r.shareKey : ''),
+  };
+}
+// 作業人員字串 → 人數;「聖大(12人)」算 12 人
+function headCount(members) {
+  return String(members || '').split(/[、,，;；\n]+/).map(function (t) { return t.trim(); }).filter(Boolean).reduce(function (n, t) {
+    var m = /[(（]\s*(\d+)\s*人\s*[)）]$/.exec(t);
+    return n + (m ? Math.max(1, +m[1]) : 1);
+  }, 0);
+}
+function orderText(items) {
+  return ORDER_INTRO + '\n\n' + items.map(function (x) {
+    return [x.date, x.plant, x.people + '人', x.hours + '小時'].join('/') + '\n' + x.url;
+  }).join('\n\n');
+}
+function orderHtml(items) {
+  var cell = function (tag, v) { return '<' + tag + ' style="border:1px solid #cbd5e1;padding:6px 10px;text-align:left">' + v + '</' + tag + '>'; };
+  return '<div style="font-family:sans-serif;font-size:15px"><p style="white-space:pre-line">' + htmlEsc(ORDER_INTRO) + '</p>' +
+    '<table style="border-collapse:collapse"><tr>' + ORDER_HEAD.map(function (t) { return cell('th', t); }).join('') + '</tr>' +
+    items.map(function (x) {
+      return '<tr>' + [htmlEsc(x.date), htmlEsc(x.plant), x.people, htmlEsc(x.hours), '<a href="' + htmlEsc(x.url) + '">開啟履歷</a>']
+        .map(function (v) { return cell('td', v); }).join('') + '</tr>';
+    }).join('') + '</table></div>';
+}
+function orderRecipients(permGrid) {
+  var t = tableOf(permGrid);
+  return t.rows.filter(function (row) { return isYes(cellText(row, t.col['補訂單通知'])); })
+    .map(function (row) { return cellText(row, t.col['人員']).toLowerCase(); }).filter(Boolean);
+}
+
 // ── 每月工時未提報通知 ──
 // 啟用:在編輯器選函式 installHoursNotice → 執行一次。測試:執行 testHoursNotice(訊息只寄 E-Mail 給管理者預覽,不傳到釘釘)
 // 每月第一個上班日 09:00 檢查「上個月」每位公司人員(有 E-Mail、權限表未勾「免提報工時」)的未提報上班日,

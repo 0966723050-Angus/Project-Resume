@@ -951,6 +951,7 @@
   }
 
   // ---------- 專案履歷列表 ----------
+  const PENDING_CODE = 'NA-0000012';
   const remainCount = (r) => r.problems.filter((p) => p.remain).length;
   function showList() {
     showView('listView', { title: 'ATK專案履歷', sub: fileLine() });
@@ -1062,6 +1063,8 @@
   };
   $('fFrom').onchange = renderList;
   $('fTo').onchange = renderList;
+  // 待補單:列出掛在 NA-0000012(尚未有訂單)的履歷
+  $('fPending').onclick = () => { $('fCode').value = PENDING_CODE; $('fFrom').value = ''; $('fTo').value = ''; renderList(); };
   $('fClear').onclick = () => { $('fCode').value = ''; $('fFrom').value = ''; $('fTo').value = ''; renderList(); };
   $('addResume').onclick = () => go('#/r/new');
 
@@ -3889,7 +3892,7 @@
       const dirty = snapOf(draft) !== savedSnap;
       body.append(h('div', { class: 'list-items' }, ...draft.map((p) => {
         const admin = CFG.ADMINS.map((x) => x.toLowerCase()).includes(p.email);
-        const boxes = Perms.KEYS.map((k) => {
+        const boxes = Perms.KEYS.map((k, i) => {
           const cb = h('input', { type: 'checkbox' });
           cb.checked = (admin && !k.flag) || !!p[k.key];
           cb.disabled = admin && !k.flag;
@@ -3899,12 +3902,14 @@
             if (k.key === 'pmView' && !cb.checked) p.pmEdit = false;
             renderRows();
           };
-          return h('label', { class: 'perm-cb' }, cb, k.label);
+          const label = h('label', { class: 'perm-cb' }, cb, k.label);
+          // 分類標題(例如「通知」)放在該分類第一個項目前,整類另起一行
+          return k.group && k.group !== (Perms.KEYS[i - 1] || {}).group ? [h('span', { class: 'perm-group' }, k.group), label] : label;
         });
         return h('div', { class: 'list-item perm-row' },
           h('div', { class: 'perm-who' }, h('b', {}, p.who.name || p.email), p.who.ename ? h('span', { class: 'perm-ename' }, p.who.ename) : '',
             h('small', {}, [p.who.name ? p.email : '', admin ? '管理者' : p.role ? ROLE_LABELS[p.role] || p.role : '不在目前共用名單'].filter(Boolean).join('・'))),
-          h('div', { class: 'perm-cbs' }, ...boxes));
+          h('div', { class: 'perm-cbs' }, ...boxes.flat()));
       })), h('div', { class: 'btn-row perm-save' },
         dirty ? h('span', { class: 'perm-dirty' }, '⚠️ 權限已變更,尚未儲存(按「儲存權限」後才生效)') : null,
         h('button', { type: 'button', class: 'btn btn-primary btn-sm' + (dirty ? ' dirty' : ''), onclick: savePerms }, '儲存權限')));
