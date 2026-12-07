@@ -69,13 +69,22 @@
     if (isNew) for (const p of ['xl/workbook.xml', 'xl/_rels/workbook.xml.rels', '[Content_Types].xml']) { delete book.docs[p]; book.touched.delete(p); }
   }
 
-  // 兩個時間相差幾小時,扣除每天 12:00~13:00 午休中重疊的部分(取到 0.5 小時);缺值回傳 null
-  const LUNCH = [12 / 24, 13 / 24];
+  // 報工時數:扣除 12:00~13:00 午休中重疊的部分(取到 0.5 小時);缺值回傳 null
+  // 跨日時每天以 08:30~17:30 = 8 小時計:首日從開始時刻到 17:30、中間各 8 小時、末日從 08:30 到結束時刻;
+  // 跨夜班(17:30 後開始或 08:30 前結束)按連續時間計算
+  const LUNCH = [12 / 24, 13 / 24], SHIFT = [8.5 / 24, 17.5 / 24];
   function diffHours(start, end) {
     const s = Store.dtToSerial(start), e = Store.dtToSerial(end);
     if (s == null || e == null || e <= s) return null;
-    let d = e - s;
-    for (let day = Math.floor(s); day <= Math.floor(e); day++) d -= Math.max(0, Math.min(e, day + LUNCH[1]) - Math.max(s, day + LUNCH[0]));
+    const first = Math.floor(s), last = Math.floor(e);
+    const work = (a, b) => (b > a ? b - a - Math.max(0, Math.min(b % 1 || 1, LUNCH[1]) - Math.max(a % 1, LUNCH[0])) : 0);
+    let d = 0;
+    if (last === first) d = work(s, e);
+    else if (s - first < SHIFT[1] && e - last > SHIFT[0]) d = work(s, first + SHIFT[1]) + (last - first - 1) * (8 / 24) + work(last + SHIFT[0], e);
+    else {
+      d = e - s;
+      for (let day = first; day <= last; day++) d -= Math.max(0, Math.min(e, day + LUNCH[1]) - Math.max(s, day + LUNCH[0]));
+    }
     return Math.round(d * 24 * 2) / 2;
   }
 

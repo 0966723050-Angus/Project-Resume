@@ -1114,9 +1114,9 @@
     const hoursInp = hoursF.querySelector('input');
     const calcHours = () => {
       if (!hoursAuto || !obj.start || !obj.end) return;
-      const ms = new Date(obj.end) - new Date(obj.start);
-      if (!(ms > 0)) return;
-      obj.hours = Math.round(ms / 360000) / 10;
+      const v = Hours.diffHours(obj.start, obj.end);
+      if (v == null) return;
+      obj.hours = v;
       hoursInp.value = obj.hours;
       markDirty();
     };
