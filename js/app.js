@@ -1862,7 +1862,7 @@
     busy('');
     if (pv.text == null) return toast('Apps Script 尚未更新為新版本(部署 → 管理部署作業 → 新版本)', 6000);
     if (!pv.count) return toast('目前沒有超過期限的事項', 3000);
-    const preview = pv.text.replace(/ {2}\n/g, '\n').replace(/\n\n---\n\n/g, '\n\n');
+    const preview = pv.text.replace(/ {2}\n/g, '\n').replace(/\n\n---\n\n/g, '\n\n').replace(/<\/?font[^>]*>/g, ''); // 預覽不顯示顏色標籤
     if (!(await confirmYes('發佈逾期通知到釘釘', `共 ${pv.count} 項、${pv.owners} 位負責人,將由群組機器人發佈:\n\n${preview}`, '發佈'))) return;
     busy('發佈到釘釘…');
     try { await gasPost({ a: 'overdue' }); toast('✅ 已發佈逾期通知到釘釘群組', 3000); }

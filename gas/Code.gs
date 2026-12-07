@@ -901,7 +901,7 @@ function overdueDingText(r) {
   });
   order.sort(function (a, b) { return (a === '') - (b === ''); }); // 未填負責人放最後
   var blocks = order.map(function (nm) {
-    var lines = [(nm ? '@' + md(nm) + ' ' : '(未填負責人)') + '以下事項已經超過截止日未完成', '請至專案履歷網站中更新'];
+    var lines = [(nm ? '<font color="#1677FF">@' + md(nm).replace(/[<>]/g, '') + '</font> ' : '(未填負責人)') + '以下事項已經超過截止日未完成', '請至專案履歷網站中更新'];
     groups[nm].forEach(function (o) {
       var x = o.x;
       lines.push('「' + md(x.code || '(未填專案代號)') + '」「' + md(x.name || '') + '」');
