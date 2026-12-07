@@ -389,7 +389,7 @@ function overdueByOwner(r, staffGrid) {
 // 啟用:在編輯器選函式 installOrderNotice → 執行一次。測試:執行 testOrderNotice(只寄給管理者預覽)
 // 履歷中有專案代號 NA-0000012 的項目時,寄給「設定 → 權限 → 通知 → 補訂單通知」有勾選的人;沒有項目就不寄
 var ORDER_CODE = 'NA-0000012';
-var ORDER_INTRO = '系統檢知下面作業補訂單並更新專案代號\n請業務單位儘速處理。';
+var ORDER_INTRO = '系統檢知下面作業須補訂單並更新專案代號\n請業務單位儘速處理。';
 function installOrderNotice() {
   ScriptApp.getProjectTriggers().forEach(function (t) {
     if (['orderNoticePlan', 'orderNotice'].indexOf(t.getHandlerFunction()) >= 0) ScriptApp.deleteTrigger(t);
@@ -458,7 +458,7 @@ function orderText(items) {
   }).join('\n\n');
 }
 function orderHtml(items) {
-  var cell = function (tag, v) { return '<' + tag + ' style="border:1px solid #cbd5e1;padding:6px 10px;text-align:left">' + v + '</' + tag + '>'; };
+  var cell = function (tag, v) { return '<' + tag + ' style="border:1px solid #cbd5e1;padding:6px 10px;text-align:center' + (tag === 'th' ? ';background-color:#1e40af;color:#ffffff' : '') + '">' + v + '</' + tag + '>'; };
   return '<div style="font-family:sans-serif;font-size:15px"><p style="white-space:pre-line">' + htmlEsc(ORDER_INTRO) + '</p>' +
     '<table style="border-collapse:collapse"><tr>' + ORDER_HEAD.map(function (t) { return cell('th', t); }).join('') + '</tr>' +
     items.map(function (x) {
