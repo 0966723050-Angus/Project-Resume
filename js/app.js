@@ -952,7 +952,10 @@
 
   // ---------- 專案履歷列表 ----------
   const PENDING_CODE = 'NA-0000012';
-  const remainCount = (r) => r.problems.filter((p) => p.remain).length;
+  const remainCount = (r) => r.problems.filter((p) => p.remain && p.remain !== 'T').length;
+  const trackCount = (r) => r.problems.filter((p) => p.remain === 'T').length;
+  // 問題的「轉殘件」欄:T = 已轉追蹤,其他有值 = 已轉殘件
+  const movedLabel = (p) => (p.remain === 'T' ? '已轉追蹤' : '已轉殘件');
   function showList() {
     showView('listView', { title: 'ATK專案履歷', sub: fileLine() });
     fillCodeFilter();
@@ -999,6 +1002,7 @@
         h('div', { class: 'card-foot' },
           h('span', {}, `問題 ${probs}`),
           rc ? h('span', { class: 'warn' }, `殘件 ${rc}`) : null,
+          trackCount(r) ? h('span', { class: 'warn' }, `追蹤 ${trackCount(r)}`) : null,
           r.hours !== '' && r.hours != null ? h('span', {}, `報工 ${r.hours} hr`) : null,
           r.members ? h('span', { class: 'members' }, '👥 ' + r.members) : null)));
     }
@@ -1151,7 +1155,7 @@
     obj.problems.forEach((p, i) => {
       const del = h('button', {
         type: 'button', class: 'link-btn danger', onclick: async () => {
-          const msg = p.remain ? `問題 ${i + 1} 已轉為殘件;刪除此問題不會刪除殘件項目。確定刪除?` : `確定刪除問題 ${i + 1}?`;
+          const msg = p.remain ? `問題 ${i + 1} ${movedLabel(p)};刪除此問題不會刪除已轉出的事項。確定刪除?` : `確定刪除問題 ${i + 1}?`;
           if (!(await confirmYes('刪除問題', msg, '刪除', 'btn-danger'))) return;
           obj.problems.splice(i, 1);
           renderProblems();
@@ -1160,7 +1164,7 @@
       }, '刪除');
       box.append(h('div', { class: 'panel problem' },
         h('div', { class: 'panel-title row' }, h('span', {}, `問題 ${i + 1}`),
-          p.remain ? h('span', { class: 'badge-remain' }, '已轉殘件') : null, h('span', { class: 'grow' }), del),
+          p.remain ? h('span', { class: 'badge-remain' }, movedLabel(p)) : null, h('span', { class: 'grow' }), del),
         h('div', { class: 'fields' },
           fText('問題描述', p, 'problem', { multi: true }),
           fText('發生原因', p, 'cause', { multi: true }),
@@ -1378,7 +1382,7 @@
       const any = ['problem', 'cause', 'temp', 'perm', 'result', 'note'].some((k) => String(p[k] || '').trim());
       if (!any) return;
       body.append(h('div', { class: 'panel problem' },
-        h('div', { class: 'panel-title row' }, h('span', {}, `問題 ${i + 1}`), p.remain ? h('span', { class: 'badge-remain' }, '已轉殘件') : null),
+        h('div', { class: 'panel-title row' }, h('span', {}, `問題 ${i + 1}`), p.remain ? h('span', { class: 'badge-remain' }, movedLabel(p)) : null),
         roField('問題描述', p.problem),
         roField('發生原因', p.cause), roField('暫定對策', p.temp), roField('永久對策', p.perm),
         roField('處理結果', p.result), roField('備註', p.note)));
@@ -1460,7 +1464,7 @@
     if (editing.createdHere && saved) {
       const rms = S.data.remains.filter((r) => String(r.src || '').startsWith(obj.id + ' '));
       const msg = `這份專案履歷是這次新建立的,放棄編輯會把已儲存到 Excel 的這份履歷一併刪除` +
-        (rms.length ? `,並刪除由它轉出的 ${rms.length} 筆殘件項目` : '') + '。\n確定放棄?';
+        (rms.length ? `,並刪除由它轉出的 ${rms.length} 筆殘件項目` : '') + '。' + (trackCount(obj) ? '(已轉出的追蹤事項會保留)' : '') + '\n確定放棄?';
       if (!(await confirmYes('放棄編輯', msg, '放棄並刪除', 'btn-danger'))) return;
       try {
         await commit('刪除專案履歷…', (d) => {
@@ -1486,7 +1490,7 @@
     const obj = editing.obj;
     if (!isAdmin()) return toast('只有管理者可以刪除專案履歷');
     if (editing.isNew) { editing.snapshot = JSON.stringify(obj); await discardEditing(); go('#/'); return; }
-    if (!(await confirmYes('刪除專案履歷', `確定刪除「${resumeTitle(obj)}」?\n(這份履歷產生的工時會一併刪除;已轉出的殘件項目會保留)`, '刪除', 'btn-danger'))) return;
+    if (!(await confirmYes('刪除專案履歷', `確定刪除「${resumeTitle(obj)}」?\n(這份履歷產生的工時會一併刪除;已轉出的追蹤/殘件事項會保留)`, '刪除', 'btn-danger'))) return;
     try {
       await commit('刪除專案履歷…', (d) => {
         if (!isAdmin()) throw new Error('只有管理者可以刪除專案履歷');
@@ -1503,25 +1507,46 @@
     go('#/');
   };
 
-  // 殘件:把未處理完的問題轉為殘件項目
+  // 把未處理完的問題轉為追蹤事項(專案管理)或殘件項目
   $('toRemain').onclick = async () => {
     const obj = editing.obj;
-    if (!String(obj.code || '').trim()) return toast('請先填寫專案代號');
+    const code = String(obj.code || '').trim();
+    if (!code) return toast('請先填寫專案代號');
     const cands = obj.problems.map((p, i) => ({ p, i })).filter(({ p }) => String(p.problem || '').trim());
     if (!cands.length) return toast('請先填寫問題描述');
+    // 追蹤事項寫在專案管理檔的專案列上(同代號可能有多個批次)
+    let rows = [], why = `專案管理中沒有代號 ${code} 的專案,無法轉追蹤`;
+    busy('讀取專案管理檔…');
+    try { await pmLoad(true, true); rows = S.pm.data.records.filter((r) => String(r.code || '').trim() === code); } catch (err) { why = '讀取專案管理檔失敗,無法轉追蹤:' + errMsg(err); } finally { busy(''); }
     const checks = [];
-    const body = h('div', { class: 'remain-pick' }, h('div', { class: 'hint' }, '勾選要轉為殘件項目的問題(日期、專案、問題描述、原因、對策會自動帶入):'));
+    const body = h('div', { class: 'remain-pick' }, h('div', { class: 'hint' }, '勾選要轉出的問題(日期、專案、問題描述、原因、對策會自動帶入),再按「轉追蹤」或「轉殘件」:'));
     for (const { p, i } of cands) {
       const cb = h('input', { type: 'checkbox' });
       cb.checked = !p.remain && !String(p.result || '').trim();
       if (p.remain) cb.disabled = true;
       checks.push({ cb, i });
       body.append(h('label', { class: 'pick-row' + (p.remain ? ' done' : '') }, cb,
-        h('span', {}, h('b', {}, `問題 ${i + 1}`), p.remain ? '(已轉殘件)' : '', h('br'), String(p.problem).slice(0, 80))));
+        h('span', {}, h('b', {}, `問題 ${i + 1}`), p.remain ? `(${movedLabel(p)})` : '', h('br'), String(p.problem).slice(0, 80))));
     }
-    if (!(await dialog('轉為殘件項目', body, [{ label: '取消', value: false }, { label: '轉為殘件', value: true, cls: 'btn-warn' }]))) return;
+    let rowSel = null;
+    if (rows.length > 1) {
+      rowSel = h('select', {}, rows.map((r) => h('option', { value: String(r._row) }, [r.name, r.part && '品號 ' + r.part].filter(Boolean).join(' · ') || `第 ${r._row} 列`)));
+      body.append(h('label', { class: 'pick-batch' }, h('span', { class: 'hint' }, '轉追蹤時寫入的專案批次:'), rowSel));
+    }
+    if (!rows.length) body.append(h('div', { class: 'hint' }, why));
+    else if (!isAdmin()) body.append(h('div', { class: 'hint' }, '追蹤事項會先暫存,經管理者確認後回存到專案管理。'));
+    const kind = await dialog('轉追蹤/殘件事項', body, [
+      { label: '取消', value: false },
+      ...(rows.length ? [{ label: '轉追蹤', value: 'track', cls: 'btn-primary' }] : []),
+      { label: '轉殘件', value: 'remain', cls: 'btn-warn' },
+    ]);
+    if (!kind) return;
     const chosen = checks.filter((c) => c.cb.checked && !c.cb.disabled).map((c) => c.i);
     if (!chosen.length) return toast('沒有勾選任何問題');
+    if (kind === 'track') return toTrackItems(obj, chosen, rows.find((r) => !rowSel || String(r._row) === rowSel.value));
+    return toRemainItems(obj, chosen);
+  };
+  async function toRemainItems(obj, chosen) {
     const res = clone(obj);
     let items = [];
     try {
@@ -1545,7 +1570,46 @@
       { label: '留在此頁', value: false }, { label: '前往殘件項目', value: true, cls: 'btn-primary' },
     ]);
     if (goNow) go('#/remain?p=' + encodeURIComponent(res.code));
-  };
+  }
+  // 管理者:直接寫入專案管理檔;其他人:存到「追蹤暫存」(序號為負數 = 新增的事項)
+  async function toTrackItems(obj, chosen, target) {
+    const res = clone(obj);
+    const toData = (p) => ({
+      item: String(p.problem || ''),
+      progress: [['發生原因', p.cause], ['暫定對策', p.temp], ['永久對策', p.perm]].filter(([, v]) => String(v || '').trim()).map(([k, v]) => `${k}:${v}`).join('\n'),
+      owner: '', due: '', status: 'Open',
+    });
+    const datas = chosen.map((i) => toData(res.problems[i]));
+    let written = false;
+    try {
+      const i0 = S.data.resumes.findIndex((r) => r.id === res.id);
+      if (i0 >= 0 && !canEdit(S.data.resumes[i0])) throw new Error('沒有修改這份專案履歷的權限');
+      if (isAdmin()) {
+        const rec = clone(target);
+        rec.tracks.push(...datas.map((t) => ({ ...t, editor: myStaffName(), edited: stampNow() })));
+        await pmCommit('轉為追蹤事項…', { type: 'save', rec });
+        written = true;
+      }
+      await commit('轉為追蹤事項…', (d) => {
+        for (const i of chosen) res.problems[i].remain = 'T';
+        applyResume(d, res); // 同時儲存履歷
+        if (isAdmin()) return;
+        const list = TrackStage.read(d.book);
+        const base = Date.now();
+        datas.forEach((data, k) => list.push({ time: stampNow(), by: myStaffName(), code: target.code || '', row: target._row, ti: -(base + k), base: {}, data }));
+        TrackStage.write(d.book, list);
+      });
+    } catch (err) {
+      return toast((written ? '追蹤事項已寫入專案管理,但履歷儲存失敗(請勿重複轉出):' : '轉追蹤失敗:') + errMsg(err), 8000);
+    }
+    afterResumeSaved(res);
+    const msg = isAdmin() ? `已新增 ${datas.length} 筆追蹤事項到專案管理(專案 ${res.code}),履歷也已一併儲存。`
+      : `已暫存 ${datas.length} 筆追蹤事項(專案 ${res.code}),待管理者確認後回存到專案管理;履歷也已一併儲存。`;
+    const goNow = await dialog('已轉為追蹤', msg, [
+      { label: '留在此頁', value: false }, { label: '前往追蹤事項', value: true, cls: 'btn-primary' },
+    ]);
+    if (goNow) go('#/remain?p=' + encodeURIComponent(res.code));
+  }
 
   // ---------- 殘件項目 ----------
   const LS_RP = 'pr_remain_project', LS_RS = 'pr_remain_status2', LS_RK = 'pr_remain_kind';
@@ -1562,7 +1626,8 @@
     if (trackOn()) {
       const stg = new Map(stageList().map((e) => [`${e.row}/${e.ti}`, e]));
       for (const rec of S.pm.data.records) {
-        (rec.tracks || []).forEach((t0, i) => {
+        const added = [...stg.values()].filter((e) => e.ti < 0 && e.row === rec._row && e.code === (rec.code || ''));
+        [...(rec.tracks || []).map((t, i) => [t, i]), ...added.map((e) => [blankTrack(), e.ti])].forEach(([t0, i]) => {
           const se = stg.get(`${rec._row}/${i}`);
           const staged = se && se.code === (rec.code || '');
           const t = staged ? { ...t0, ...se.data } : t0;
@@ -1727,13 +1792,15 @@
   // 一般同仁:按「暫存」存到 Project Resume.xlsx 的「追蹤暫存」;管理者:按「儲存」直接寫入專案管理檔
   // 管理者在追蹤/殘件頁頁首的「儲存」鍵(有暫存時亮起記號)把所有暫存回存到專案管理檔
   const TRACK_KEYS = ['item', 'progress', 'owner', 'due', 'status'];
+  const trackNo = (x) => (x.ti < 0 ? '新增追蹤' : `追蹤 ${x.ti + 1}`);
   const stageList = () => (S.data && S.data.book ? TrackStage.read(S.data.book) : []);
   const stageOf = (row, ti) => stageList().find((e) => e.row === Number(row) && e.ti === Number(ti));
   const pickTrack = (t) => Object.fromEntries(TRACK_KEYS.map((k) => [k, String((t || {})[k] ?? '')]));
   async function openTrack(row, ti) {
     try { await pmLoad(); } catch (err) { toast('讀取專案管理檔失敗:' + errMsg(err), 6000); replaceHash('#/remain'); showRemainList(); return; }
     const rec = S.pm.data.records.find((x) => x._row === Number(row));
-    const t = rec && rec.tracks[Number(ti)];
+    const isNewTrack = Number(ti) < 0;
+    const t = rec && (isNewTrack ? (stageOf(row, ti)?.code === (rec.code || '') ? blankTrack() : null) : rec.tracks[Number(ti)]);
     if (!t) { toast('找不到此追蹤事項(可能已被修改或刪除,請重新載入)', 4000); replaceHash('#/remain'); showRemainList(); return; }
     const st = stageOf(row, ti);
     const staged = st && st.code === (rec.code || '') ? st : null;
@@ -1779,7 +1846,7 @@
   }
   // 把一則修改(只套用有變動的欄位)寫進專案管理檔的最新內容;回傳 null 表示該列已移動
   function mergeTrack(fresh, ent) {
-    const cur = fresh && fresh.tracks[ent.ti];
+    const cur = fresh && (ent.ti < 0 ? blankTrack() : fresh.tracks[ent.ti]);
     if (!fresh || (fresh.code || '') !== ent.code || !cur) return null;
     const next = { ...cur };
     for (const k of TRACK_KEYS) if (String(ent.data[k] ?? '') !== String(ent.base[k] ?? '')) next[k] = ent.data[k];
@@ -1796,9 +1863,11 @@
       const rec = clone(fresh);
       // 有暫存且管理者沒有再改內容 → 最後更新仍記暫存的同仁與時間;有改才記管理者
       const keep = e.staged && e.stage && JSON.stringify(pickTrack(e.obj)) === e.stage.data;
-      rec.tracks[e.ti] = { ...next, editor: keep ? e.stage.by : myStaffName(), edited: keep ? e.stage.time : stampNow() };
+      const at = e.ti < 0 ? rec.tracks.length : e.ti; // 新增的事項接在最後
+      rec.tracks[at] = { ...next, editor: keep ? e.stage.by : myStaffName(), edited: keep ? e.stage.time : stampNow() };
       await pmCommit('儲存追蹤事項…', { type: 'save', rec });
       if (e.staged) await commit('清除暫存…', (d) => TrackStage.write(d.book, TrackStage.read(d.book).filter((x) => !(x.row === e.row && x.ti === e.ti))));
+      if (e.ti < 0) { e.ti = at; replaceHash(`#/track/${e.row}/${at}`); }
     } catch (err) { busy(''); toast('儲存失敗:' + errMsg(err), 6000); return false; }
     e.base = JSON.stringify(pickTrack(e.obj));
     e.staged = false;
@@ -1816,7 +1885,7 @@
     const list = stageList();
     paintStageBtn();
     if (!list.length) { renderRemainList(); return toast('目前沒有暫存的追蹤事項'); }
-    const lines = list.map((x) => `・${x.code} 追蹤 ${x.ti + 1}(${x.by} ${x.time})`).join('\n');
+    const lines = list.map((x) => `・${x.code} ${trackNo(x)}(${x.by} ${x.time})`).join('\n');
     if (!(await confirmYes('回存暫存的追蹤事項', `共 ${list.length} 筆暫存,確定回存到專案管理?\n${lines}`, '回存'))) return;
     const done = [], skipped = [];
     try {
@@ -1829,7 +1898,7 @@
         const ok = [];
         for (const ent of ents) {
           const next = mergeTrack(rec, ent);
-          if (next) { rec.tracks[ent.ti] = { ...next, editor: ent.by, edited: ent.time }; ok.push(ent); } else skipped.push(ent);
+          if (next) { rec.tracks[ent.ti < 0 ? rec.tracks.length : ent.ti] = { ...next, editor: ent.by, edited: ent.time }; ok.push(ent); } else skipped.push(ent);
         }
         if (!ok.length) continue;
         await pmCommit(`回存 ${rec.code}…`, { type: 'save', rec });
@@ -1844,7 +1913,7 @@
     paintStageBtn();
     fillRemainProjects($('rProject').value);
     renderRemainList();
-    if (skipped.length) await dialog('部分暫存未回存', `以下 ${skipped.length} 筆在專案管理檔中找不到對應的列(可能已移動或刪除),仍保留在暫存:\n` + skipped.map((x) => `・${x.code} 追蹤 ${x.ti + 1}(${x.by})`).join('\n'), [{ label: '知道了', value: true, cls: 'btn-primary' }]);
+    if (skipped.length) await dialog('部分暫存未回存', `以下 ${skipped.length} 筆在專案管理檔中找不到對應的列(可能已移動或刪除),仍保留在暫存:\n` + skipped.map((x) => `・${x.code} ${trackNo(x)}(${x.by})`).join('\n'), [{ label: '知道了', value: true, cls: 'btn-primary' }]);
     else if (done.length) toast(`已回存 ${done.length} 筆追蹤事項到專案管理`, 3500);
   }
   function paintStageBtn() {
