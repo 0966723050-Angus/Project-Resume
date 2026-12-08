@@ -173,6 +173,8 @@ window.APP_CONFIG = {
       { key: 'status', title: '狀態', kind: 't' },
       // 負責人:舊檔沒有此欄,第一次填寫時才在最後一欄之後建立(第 2 組起為「追蹤負責人2」…)
       { key: 'owner', title: '追蹤負責人', kind: 't', lazy: true },
+      // 來源履歷(「履歷編號 #問題序號」):由專案履歷轉追蹤時才建立欄位
+      { key: 'src', title: '追蹤來源履歷', kind: 't', lazy: true },
       // 最後更新人 / 時間:有人修改該則時才建立欄位
       { key: 'editor', title: '追蹤更新人', kind: 't', lazy: true },
       { key: 'edited', title: '追蹤更新時間', kind: 't', lazy: true },

@@ -1579,7 +1579,9 @@
       progress: [['發生原因', p.cause], ['暫定對策', p.temp], ['永久對策', p.perm]].filter(([, v]) => String(v || '').trim()).map(([k, v]) => `${k}:${v}`).join('\n'),
       owner: '', due: '', status: 'Open',
     });
-    const datas = chosen.map((i) => toData(res.problems[i]));
+    // 來源連結需要正式的履歷編號:新履歷先配號(追蹤事項可能比履歷先寫入)
+    if (!res.saved) { res.id = Store.newId('PR'); res.saved = true; }
+    const datas = chosen.map((i) => ({ ...toData(res.problems[i]), src: `${res.id} #${i + 1}` }));
     let written = false;
     try {
       const i0 = S.data.resumes.findIndex((r) => r.id === res.id);
@@ -1791,7 +1793,28 @@
   // ---------- 追蹤事項編輯(從追蹤/殘件頁進入;不經過專案管理頁) ----------
   // 一般同仁:按「暫存」存到 Project Resume.xlsx 的「追蹤暫存」;管理者:按「儲存」直接寫入專案管理檔
   // 管理者在追蹤/殘件頁頁首的「儲存」鍵(有暫存時亮起記號)把所有暫存回存到專案管理檔
-  const TRACK_KEYS = ['item', 'progress', 'owner', 'due', 'status'];
+  const TRACK_KEYS = ['item', 'progress', 'owner', 'due', 'status', 'src'];
+  // 追蹤事項的來源履歷連結;沒記來源的舊資料,用「已轉追蹤」且問題描述相同的履歷對回去
+  function trackSrcLink(code, t) {
+    let [id, no] = String(t.src || '').split(' ');
+    let res = id && S.data.resumes.find((r) => r.id === id);
+    const item = String(t.item || '').trim();
+    if (!id && item) {
+      for (const r of S.data.resumes) {
+        if (String(r.code || '').trim() !== String(code || '').trim()) continue;
+        const i = r.problems.findIndex((p) => p.remain === 'T' && String(p.problem || '').trim() === item);
+        if (i >= 0) { res = r; no = `#${i + 1}`; break; }
+      }
+    }
+    if (!res) return t.src ? h('div', { class: 'hint' }, '來源:' + t.src) : null;
+    return h('div', {}, '來源:', h('a', { href: (canEdit(res) ? '#/r/' : '#/v/') + encodeURIComponent(res.id), class: 'src-link' }, `${resumeTitle(res)}(${no || ''})`));
+  }
+  const trackItemField = (code, t) => {
+    const el = fText('追蹤確認事項', t, 'item', { multi: true });
+    const link = trackSrcLink(code, t);
+    if (link) el.append(link);
+    return el;
+  };
   const trackNo = (x) => (x.ti < 0 ? '新增追蹤' : `追蹤 ${x.ti + 1}`);
   const stageList = () => (S.data && S.data.book ? TrackStage.read(S.data.book) : []);
   const stageOf = (row, ti) => stageList().find((e) => e.row === Number(row) && e.ti === Number(ti));
@@ -1819,7 +1842,7 @@
     const box = $('trackFields');
     box.innerHTML = '';
     box.append(
-      fText('追蹤確認事項', obj, 'item', { multi: true }),
+      trackItemField(rec.code, obj),
       fText('進度與結果', obj, 'progress', { multi: true }),
       fCombo('負責人', obj, 'owner', 'owner'),
       fDate('期限', obj, 'due'),
@@ -2509,7 +2532,7 @@
       box.append(h('div', { class: 'panel problem' + (isClosed(t) ? ' track-closed' : ''), 'data-ti': i },
         h('div', { class: 'panel-title row' }, h('span', {}, `追蹤事項 ${i + 1}`), h('span', { class: 'grow' }), del),
         h('div', { class: 'fields' },
-          fText('追蹤確認事項', t, 'item', { multi: true }),
+          trackItemField(obj.code, t),
           fText('進度與結果', t, 'progress', { multi: true }),
           fCombo('負責人', t, 'owner', 'owner'),
           fDate('期限', t, 'due'),
