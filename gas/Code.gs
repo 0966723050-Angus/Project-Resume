@@ -385,25 +385,58 @@ function overdueByOwner(r, staffGrid) {
   return { mails: mails, unknown: Object.keys(unknown) };
 }
 
-// ── 每週三 08:30 待補訂單通知 ──
+// ── 待補訂單通知 ──
 // 啟用:在編輯器選函式 installOrderNotice → 執行一次。測試:執行 testOrderNotice(只寄給管理者預覽)
 // 履歷中有專案代號 NA-0000012 的項目時,寄給「設定 → 權限 → 通知 → 補訂單通知」有勾選的人;沒有項目就不寄
+// 星期與時間在網站「設定 → 待補訂單通知排程」調整(「通知設定」工作表;沒有這張表時為週三 08:30)
 var ORDER_CODE = 'NA-0000012';
 var ORDER_INTRO = '系統檢知下面作業須補訂單並更新專案代號\n請業務單位儘速處理。';
+var NOTICE_SHEET = '通知設定';
 function installOrderNotice() {
   ScriptApp.getProjectTriggers().forEach(function (t) {
-    if (['orderNoticePlan', 'orderNotice'].indexOf(t.getHandlerFunction()) >= 0) ScriptApp.deleteTrigger(t);
+    if (['orderNoticePlan', 'orderNotice', 'orderCheck'].indexOf(t.getHandlerFunction()) >= 0) ScriptApp.deleteTrigger(t);
   });
-  // 週三 7 點多排好當天 08:30 的單次排程
-  ScriptApp.newTrigger('orderNoticePlan').timeBased().onWeekDay(ScriptApp.WeekDay.WEDNESDAY).atHour(7).inTimezone(TZ).create();
+  ScriptApp.newTrigger('orderCheck').timeBased().everyMinutes(5).create();
 }
-function orderNoticePlan() {
-  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'orderNotice') ScriptApp.deleteTrigger(t); });
-  var at = new Date(Utilities.formatDate(new Date(), TZ, "yyyy-MM-dd'T'08:30:00") + '+08:00');
-  if (at.getTime() > Date.now()) ScriptApp.newTrigger('orderNotice').timeBased().at(at).create();
-  else orderNotice();
+// 每 5 分鐘檢查一次是否到了設定的時間;同一天同一時間只寄一次
+function orderCheck() {
+  var props = PropertiesService.getScriptProperties();
+  var file = getFile();
+  // 檔案沒改過就用上次讀到的設定,不必每次解壓 Excel
+  var ver = String(file.getLastUpdated().getTime());
+  var saved = JSON.parse(props.getProperty('ORDER_CFG') || '{}');
+  if (saved.ver !== ver) {
+    saved = { ver: ver, cfg: null };
+    try { saved.cfg = noticeFrom(readGrid(file, NOTICE_SHEET)); } catch (err) {
+      if (String(err.message).indexOf('找不到工作表') < 0) throw err;
+      saved.cfg = noticeFrom(null);
+    }
+    props.setProperty('ORDER_CFG', JSON.stringify(saved));
+  }
+  var now = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd u HH:mm').split(' ');
+  var key = now[0] + ' ' + saved.cfg.time;
+  if (!noticeDue(saved.cfg, +now[1], now[2]) || props.getProperty('ORDER_SENT') === key) return;
+  sendOrderNotice(false);
+  props.setProperty('ORDER_SENT', key);
 }
-function orderNotice() { sendOrderNotice(false); }
+function noticeFrom(grid) {
+  var cfg = { days: '三', time: '08:30' };
+  if (!grid) return cfg;
+  var t = tableOf(grid), row = t.rows[0];
+  if (!row) return cfg;
+  cfg.days = cellText(row, t.col['星期']);
+  var time = cellText(row, t.col['時間']);
+  var m = /^(\d{1,2}):(\d{2})/.exec(time);
+  var mins = m ? +m[1] * 60 + +m[2] : time && !isNaN(Number(time)) ? Math.round(Number(time) * 1440) : null; // Excel 手動輸入的時間是小數
+  if (mins != null) cfg.time = pad2(Math.floor(mins / 60)) + ':' + pad2(mins % 60);
+  return cfg;
+}
+// weekday:1=週一 … 7=週日;到點後 60 分鐘內算「該寄」(排程偶爾延遲;改成更早的時間不會馬上補寄)
+function noticeDue(cfg, weekday, hhmm) {
+  var mins = function (s) { var p = s.split(':'); return +p[0] * 60 + +p[1]; };
+  var late = mins(hhmm) - mins(cfg.time);
+  return cfg.days.indexOf('一二三四五六日'.charAt(weekday - 1)) >= 0 && late >= 0 && late < 60;
+}
 function testOrderNotice() { sendOrderNotice(true); }
 function sendOrderNotice(test) {
   var file = getFile();

@@ -54,5 +54,25 @@
     book.files[WorkIO.ensureSheetPath(book.files, SHEET)] = new TextEncoder().encode(xml);
   }
 
-  window.Perms = { KEYS, read, write };
+  // 通知排程(「通知設定」工作表):待補訂單通知的寄送星期與時間;Apps Script 依此寄信
+  const NOTICE_SHEET = '通知設定', DAYS = '一二三四五六日';
+  const NOTICE_DEFAULT = { days: '三', time: '08:30' };
+  function readNotice(book) {
+    const g = WorkIO.grid(book, NOTICE_SHEET);
+    if (!g) return { ...NOTICE_DEFAULT };
+    const days = String(g.get('B2') ?? '');
+    return { days: [...DAYS].filter((d) => days.includes(d)).join(''), time: String(g.get('C2') ?? '') || NOTICE_DEFAULT.time };
+  }
+  function writeNotice(book, cfg) {
+    const row = (r, values) => `<row r="${r}">${values.map((v, i) => cell(COLS[i] + r, v)).join('')}</row>`;
+    const xml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="${NS}"><sheetFormatPr defaultRowHeight="20"/>` +
+      '<cols><col min="1" max="1" width="18" customWidth="1"/><col min="2" max="2" width="22" customWidth="1"/><col min="3" max="3" width="10" customWidth="1"/></cols>' +
+      `<sheetData>${row(1, ['通知', '星期', '時間'])}${row(2, ['補訂單通知', [...cfg.days].join(','), cfg.time])}</sheetData></worksheet>`;
+    const isNew = !book.sheets[NOTICE_SHEET];
+    book.files[WorkIO.ensureSheetPath(book.files, NOTICE_SHEET)] = new TextEncoder().encode(xml);
+    // 新增工作表時改了 workbook.xml 等檔案:清掉解析快取,之後的寫入才不會蓋回舊版
+    if (isNew) for (const p of ['xl/workbook.xml', 'xl/_rels/workbook.xml.rels', '[Content_Types].xml']) { delete book.docs[p]; book.touched.delete(p); }
+  }
+
+  window.Perms = { KEYS, read, write, DAYS, readNotice, writeNotice };
 })();

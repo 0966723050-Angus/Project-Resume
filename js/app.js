@@ -3606,6 +3606,45 @@
     renderErpDir();
     renderStaffEditor();
     renderPermEditor();
+    renderNoticeEditor();
+  }
+  // 待補訂單通知排程:勾選星期(勾幾天 = 一週寄幾次)與時間;收件人在「權限」勾選
+  function renderNoticeEditor() {
+    const box = $('noticeEditor');
+    box.innerHTML = '';
+    const cfg = Perms.readNotice(S.data.book);
+    const sum = h('div', { class: 'hint' });
+    const boxes = [...Perms.DAYS].map((d) => {
+      const cb = h('input', { type: 'checkbox', value: d });
+      cb.checked = cfg.days.includes(d);
+      cb.onchange = () => upd();
+      return h('label', { class: 'perm-cb' }, cb, '週' + d);
+    });
+    const time = h('input', { type: 'time', required: true, 'aria-label': '寄送時間' });
+    time.value = cfg.time;
+    const picked = () => boxes.map((l) => l.querySelector('input')).filter((c) => c.checked).map((c) => c.value).join('');
+    const upd = () => {
+      const days = picked();
+      sum.textContent = days ? `一週 ${days.length} 次:每週${[...days].join('、')} ${time.value}` : '未勾選星期:不寄送通知';
+    };
+    time.oninput = upd;
+    upd();
+    const save = async () => {
+      if (!time.value) return toast('請填寫寄送時間');
+      try {
+        await commit('儲存通知排程…', (d) => Perms.writeNotice(d.book, { days: picked(), time: time.value }));
+        toast('✅ 通知排程已儲存');
+      } catch (err) {
+        toast(err.status === 403 ? '儲存失敗:您沒有此檔案的編輯權限' : '儲存失敗:' + errMsg(err), 6000);
+      }
+    };
+    box.append(h('details', { class: 'panel list-panel' },
+      h('summary', { class: 'panel-title' }, '待補訂單通知排程'),
+      h('div', { class: 'hint' }, '履歷中有 NA-0000012 項目時寄 Email;收件人在「權限 → 通知 → 補訂單通知」勾選。寄出時間可能比設定晚約 5 分鐘。'),
+      h('div', { class: 'perm-cbs notice-days' }, ...boxes),
+      h('label', { class: 'notice-time' }, '寄送時間', time),
+      sum,
+      h('div', { class: 'btn-row perm-save' }, h('button', { type: 'button', class: 'btn btn-primary btn-sm', onclick: save }, '儲存排程'))));
   }
   function renderListEditors() {
     const box = $('listEditors');
