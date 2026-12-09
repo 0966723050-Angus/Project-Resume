@@ -62,10 +62,11 @@
       busy('登入 Google…');
       // 由登入鍵直接開 Google 視窗;此裝置登入過就不再顯示選帳號畫面
       if (!Drive.isSignedIn() && !(Drive.resume && (await Drive.resume()))) await Drive.requestToken(Drive.savedAccount() ? '' : undefined);
-      S.user = await Drive.whoAmI().catch(() => null);
-      if (S.user) $('userLine').textContent = `${S.user.displayName}\n${S.user.emailAddress}`;
       busy(`尋找「${CFG.FILE_NAME}」…`);
-      const f = await findResumeFile();
+      // 身分查詢與找檔案互不相依,同時進行(原本一個接一個等)
+      const [user, f] = await Promise.all([Drive.whoAmI().catch(() => null), findResumeFile()]);
+      S.user = user;
+      if (S.user) $('userLine').textContent = `${S.user.displayName}\n${S.user.emailAddress}`;
       if (!f) {
         busy('');
         $('welcomeMsg').textContent = `找不到「${CFG.FILE_NAME}」,或帳號 ${S.user ? S.user.emailAddress : ''} 沒有權限。請確認共用雲端硬碟 ATK 的共用設定。`;

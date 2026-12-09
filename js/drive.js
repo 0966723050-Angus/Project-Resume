@@ -283,8 +283,11 @@
   }
 
   async function download(fileId) {
-    const meta = await getMeta(fileId);
-    const resp = await api(`${API}/${fileId}?alt=media&supportsAllDrives=true`, { cache: 'no-store' });
+    // 檔案資訊與內容同時請求(原本先後等待,多一次網路往返;每次儲存前的下載也一樣快一次)
+    const [meta, resp] = await Promise.all([
+      getMeta(fileId),
+      api(`${API}/${fileId}?alt=media&supportsAllDrives=true`, { cache: 'no-store' }),
+    ]);
     if (!resp.ok) throw await apiError(resp, '下載檔案');
     return { meta, bytes: await resp.arrayBuffer() };
   }

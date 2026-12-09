@@ -20,6 +20,18 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   if (event.request.method !== 'GET' || url.origin !== self.location.origin) return;
+  // 帶版本碼(?v=<commit 前 8 碼>,部署時寫入)的靜態檔內容固定:有快取就直接用,不必每次重新下載;沒有才連網並存起來
+  // (index.html 與 version.json 不帶版本碼,仍然每次連網,所以新版一定會被發現)
+  if (/[?&]v=[0-9a-f]{8}(&|$)/.test(url.search)) {
+    event.respondWith(caches.open(CACHE_NAME).then(async (cache) => {
+      const hit = await cache.match(event.request);
+      if (hit) return hit;
+      const resp = await fetch(event.request);
+      if (resp && resp.ok) cache.put(event.request, resp.clone());
+      return resp;
+    }));
+    return;
+  }
   event.respondWith(
     fetch(event.request, { cache: 'no-store' })
       .then((resp) => {
