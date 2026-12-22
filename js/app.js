@@ -222,21 +222,22 @@
     return { parts: path.split('/').filter(Boolean).map(decodeURIComponent), q: new URLSearchParams(qs || '') };
   }
   // 由分享連結(例如釘釘發佈的履歷)開啟:一律顯示該則履歷的免登入唯讀檢視,不自動登入網站
-  const SHARE_OPEN = /^#\/?v\/[^/?]+/.test(location.hash);
+  const ORDER_LINK = /[?&]ordered=1(&|$)/.test(location.hash); // 補訂單通知信的「已補單」鍵:需登入才能標示
+  const SHARE_OPEN = /^#\/?v\/[^/?]+/.test(location.hash) && !ORDER_LINK;
   function route() {
     // 分享連結:尚未登入時經由 Apps Script 直接檢視(不需登入)
-    if (!S.ready && CFG.SHARE_URL && (SHARE_OPEN || !Drive.isSignedIn())) {
+    if (!S.ready && CFG.SHARE_URL && ((SHARE_OPEN || !Drive.isSignedIn()) && !ORDER_LINK)) {
       const { parts, q } = parseHash();
       if (parts[0] === 'v' && parts[1]) { publicView(parts[1], q.get('k')); return; }
     }
     if (!S.ready) {
       showView('welcome', { title: 'ATK專案履歷' });
       const { parts } = parseHash();
-      if (parts[0] === 'v' && parts[1] && !$('welcomeMsg').textContent) $('welcomeMsg').textContent = '登入後將開啟分享的專案履歷。';
+      if (parts[0] === 'v' && parts[1] && !$('welcomeMsg').textContent) $('welcomeMsg').textContent = ORDER_LINK ? '登入後將標示此專案履歷為「已補單」。' : '登入後將開啟分享的專案履歷。';
       return;
     }
     const { parts, q } = parseHash();
-    if (parts[0] === 'v' && parts[1]) viewResume(parts[1]);
+    if (parts[0] === 'v' && parts[1]) viewResume(parts[1], q.get('ordered') === '1');
     else if (parts[0] === 'r') openResume(parts[1] || 'new');
     else if (parts[0] === 'remain' && parts[1]) openRemain(parts[1], q.get('p'), q.get('from'));
     else if (parts[0] === 'remain') showRemainList(q.get('p'));
@@ -1365,10 +1366,31 @@
     const lines = [r[key], ...(r.problems || []).map((p) => p[key])].join('\n').split('\n').map((x) => x.trim()).filter(Boolean);
     return [...new Set(lines)].join('\n');
   }
-  function viewResume(id) {
+  function viewResume(id, markOrdered) {
     const r = S.data.resumes.find((x) => x.id === id);
     if (!r) { toast('找不到此專案履歷(可能已被刪除,或沒有權限)', 4000); replaceHash('#/'); showList(); return; }
     renderResumeRead(r);
+    if (markOrdered) { // 來自通知信的「已補單」鍵:標示後移除網址參數,避免重新整理又執行
+      replaceHash('#/v/' + encodeURIComponent(id));
+      if (!canOrder()) toast('沒有標示已補單的權限(需管理者,或權限表勾選「補訂單通知」)', 6000);
+      else if (r.ordered === '是') toast('這份履歷已經是「已補單」', 3500);
+      else toggleOrdered(r, true);
+    }
+  }
+  // 已補單:管理者或權限表勾選「補訂單通知」的人可標示(只改這一欄,不動履歷其他內容)
+  const canOrder = () => isAdmin() || hasPerm(myEmail(), 'noticeOrder');
+  async function toggleOrdered(r, on) {
+    try {
+      await commit(on ? '標示已補單…' : '取消已補單…', (d) => {
+        const x = d.resumes.find((y) => y.id === r.id);
+        if (!x) throw new Error('找不到這份專案履歷,請重新載入');
+        x.ordered = on ? '是' : '';
+        d.changed.add('resume');
+      });
+    } catch (err) { return toast('操作失敗:' + errMsg(err), 6000); }
+    toast(on ? '已標示「已補單」,之後不再寄待補訂單通知' : '已取消「已補單」', 4000);
+    const cur = S.data.resumes.find((x) => x.id === r.id);
+    if (cur && !editing) renderResumeRead(cur);
   }
   function renderResumeRead(r) {
     editing = null;
@@ -1379,6 +1401,11 @@
     $('readNote').textContent = '🔒 唯讀檢視' + (S.public ? '' : canEdit(r) ? '(要修改請從首頁查詢後開啟)' : isAuthor(r) ? '(已過建立當天,不可修改;如需修改請洽管理者)' : '');
     const body = $('readBody');
     body.innerHTML = '';
+    if (!S.public && canOrder() && (r.ordered === '是' || String(r.code || '').trim().toUpperCase() === PENDING_CODE)) {
+      const done = r.ordered === '是';
+      body.append(h('div', { class: 'panel' }, h('button', { type: 'button', class: 'btn ' + (done ? '' : 'btn-primary'), onclick: () => toggleOrdered(r, !done) },
+        done ? '已補單 ✔(點此取消)' : '標示已補單(客戶已補訂單,不再寄通知)')));
+    }
     body.append(h('div', { class: 'panel' }, h('h3', { class: 'panel-title' }, '基本資料'),
       h('div', { class: 'ro-grid' },
         roField('專案代號', r.code), roField('專案名稱', r.name), roField('作業廠區', r.plant), roField('線別', r.line),

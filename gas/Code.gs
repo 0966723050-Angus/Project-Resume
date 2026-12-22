@@ -390,7 +390,7 @@ function overdueByOwner(r, staffGrid) {
 // 履歷中有專案代號 NA-0000012 的項目時,寄給「設定 → 權限 → 通知 → 補訂單通知」有勾選的人;沒有項目就不寄
 // 星期與時間在網站「設定 → 待補訂單通知排程」調整(「通知設定」工作表;沒有這張表時為週三 08:30)
 var ORDER_CODE = 'NA-0000012';
-var ORDER_INTRO = '系統檢知下面作業須補訂單並更新專案代號\n請業務單位儘速處理。';
+var ORDER_INTRO = '系統檢知下面作業須補訂單並更新專案代號\n請業務單位儘速處理。\n客戶已補訂單者,請按該列的「已補單」鍵(需登入),之後就不再通知。';
 var NOTICE_SHEET = '通知設定';
 function installOrderNotice() {
   ScriptApp.getProjectTriggers().forEach(function (t) {
@@ -469,7 +469,7 @@ function pendingOrdersFrom(rows) {
   }).sort(function (a, b) { return String(b.start).localeCompare(String(a.start)); });
 }
 // 日期/作業廠區/作業人數/報工時數/履歷連結(分享連結,免登入檢視)
-var ORDER_HEAD = ['日期', '作業廠區', '作業人數', '報工時數', '履歷連結'];
+var ORDER_HEAD = ['日期', '作業廠區', '作業人數', '報工時數', '履歷連結', '結案'];
 function orderItem(r) {
   return {
     date: String(r.start).slice(0, 10).replace(/-/g, '/') || '—',
@@ -479,6 +479,8 @@ function orderItem(r) {
     url: APP_URL + '#/v/' + encodeURIComponent(r.id) + (r.shareKey ? '?k=' + r.shareKey : ''),
   };
 }
+// 「已補單」鍵:開啟網站(需登入,且為管理者或有「補訂單通知」權限),自動把該履歷標示為已補單
+function orderDoneUrl(x) { return x.url + (x.url.indexOf('?') >= 0 ? '&' : '?') + 'ordered=1'; }
 // 作業人員字串 → 人數;「聖大(12人)」算 12 人
 function headCount(members) {
   return String(members || '').split(/[、,，;；\n]+/).map(function (t) { return t.trim(); }).filter(Boolean).reduce(function (n, t) {
@@ -488,7 +490,7 @@ function headCount(members) {
 }
 function orderText(items) {
   return ORDER_INTRO + '\n\n' + items.map(function (x) {
-    return [x.date, x.plant, x.people + '人', x.hours + '小時'].join('/') + '\n' + x.url;
+    return [x.date, x.plant, x.people + '人', x.hours + '小時'].join('/') + '\n' + x.url + '\n已補單請按:' + orderDoneUrl(x);
   }).join('\n\n');
 }
 function orderHtml(items) {
@@ -496,7 +498,7 @@ function orderHtml(items) {
   return '<div style="font-family:sans-serif;font-size:15px"><p style="white-space:pre-line">' + htmlEsc(ORDER_INTRO) + '</p>' +
     '<table style="border-collapse:collapse"><tr>' + ORDER_HEAD.map(function (t) { return cell('th', t); }).join('') + '</tr>' +
     items.map(function (x) {
-      return '<tr>' + [htmlEsc(x.date), htmlEsc(x.plant), x.people, htmlEsc(x.hours), '<a href="' + htmlEsc(x.url) + '">開啟履歷</a>']
+      return '<tr>' + [htmlEsc(x.date), htmlEsc(x.plant), x.people, htmlEsc(x.hours), '<a href="' + htmlEsc(x.url) + '">開啟履歷</a>', '<a href="' + htmlEsc(orderDoneUrl(x)) + '" style="display:inline-block;background-color:#16a34a;color:#ffffff;padding:4px 12px;border-radius:4px;text-decoration:none">已補單</a>']
         .map(function (v) { return cell('td', v); }).join('') + '</tr>';
     }).join('') + '</table></div>';
 }
