@@ -1642,7 +1642,8 @@
         });
       }
     }
-    return out;
+    // 只列 ST/MD/EQ 開頭的專案;PA/NA 開頭的只在有事項時出現(此清單本來就只由事項產生)
+    return out.filter((x) => /^(ST|MD|EQ|PA|NA)/i.test(String(x.code || '').trim()));
   }
   function remainProjects() {
     const map = new Map();
