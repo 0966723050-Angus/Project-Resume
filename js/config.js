@@ -48,6 +48,7 @@ window.APP_CONFIG = {
     { key: 'author', title: '填表人', kind: 'c' },
     { key: 'authorEmail', title: '填表人Email', kind: 'c' },
     { key: 'shareKey', title: '分享碼', kind: 'c' },
+    { key: 'ordered', title: '已補單', kind: 'c', head: true }, // 是 = 客戶已補訂單,不再寄待補訂單通知
   ],
 
   // 「Remain Item」工作表

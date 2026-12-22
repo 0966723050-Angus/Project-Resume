@@ -1114,6 +1114,13 @@
     markDirty();
   }
 
+  // 已補單:客戶已補訂單時勾選,待補訂單通知就不再列入這份履歷(專案代號可維持 NA-0000012)
+  function fOrdered(obj) {
+    const cb = h('input', { type: 'checkbox' });
+    cb.checked = obj.ordered === '是';
+    cb.addEventListener('change', () => { obj.ordered = cb.checked ? '是' : ''; markDirty(); });
+    return field('已補單', h('label', { class: 'inline-check' }, cb, ' 客戶已補訂單(不再寄待補訂單通知)'));
+  }
   function renderResumeForm() {
     const obj = editing.obj;
     const upTitle = () => { setTitle(resumeTitle(obj), authorLine(obj)); paintResumeTitle(obj); };
@@ -1141,6 +1148,7 @@
       fDate('作業結束時間', obj, 'end', { time: true, onChange: calcHours }),
       hoursF,
       fMembers(obj),
+      fOrdered(obj),
       fText('工作內容', obj, 'work', { multi: true, cls: 'ta-work' }),
       fFiles('圖片', obj, 'images', { image: true, prefix: () => obj.code || obj.name }),
       fFiles('附件', obj, 'files', { prefix: () => obj.code || obj.name }),

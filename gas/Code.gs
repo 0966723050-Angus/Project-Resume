@@ -24,7 +24,7 @@ var COLS = {
   code: '專案代號', name: '專案名稱', plant: '作業廠區', line: '線別', equip: '設備名稱', unit: '單元', stage: '專案階段',
   start: '作業開始時間', end: '作業結束時間', hours: '報工時數', members: '協同作業人員', work: '工作內容',
   problem: '問題描述', images: '圖片', files: '附件', cause: '發生原因', temp: '暫定對策', perm: '永久對策',
-  result: '處理結果', note: '備註', id: '履歷編號', remain: '轉殘件', author: '填表人', shareKey: '分享碼',
+  result: '處理結果', note: '備註', id: '履歷編號', remain: '轉殘件', author: '填表人', shareKey: '分享碼', ordered: '已補單',
 };
 var HEAD = ['code', 'name', 'plant', 'line', 'equip', 'unit', 'stage', 'start', 'end', 'hours', 'members', 'work', 'author'];
 var PROB = ['problem', 'images', 'files', 'cause', 'temp', 'perm', 'result', 'note', 'remain'];
@@ -460,9 +460,10 @@ function sendOrderNotice(test) {
 }
 // 一份履歷可能有多列(每個問題一列):同編號只列一次,新 → 舊
 function pendingOrdersFrom(rows) {
-  var seen = {};
+  var seen = {}, done = {}; // 已補單記在履歷第一列;已勾選的整份履歷都不列
+  rows.forEach(function (r) { if (isYes(r.ordered)) done[r.id] = true; });
   return rows.filter(function (r) {
-    if (String(r.code).trim().toUpperCase() !== ORDER_CODE || (r.id && seen[r.id])) return false;
+    if (done[r.id] || String(r.code).trim().toUpperCase() !== ORDER_CODE || (r.id && seen[r.id])) return false;
     seen[r.id] = true;
     return true;
   }).sort(function (a, b) { return String(b.start).localeCompare(String(a.start)); });
