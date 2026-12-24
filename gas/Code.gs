@@ -1129,6 +1129,9 @@ function projFields(b) {
   if (PROJ_TYPES.indexOf(r.type) < 0) throw new Error('請選擇專案類型');
   if (r.order !== 1 && r.order !== 2) throw new Error('請選擇訂單');
   r.name = r.customer + '_' + r.plant + r.item;
+  var qty = String(b.qty || '').trim(); // 分為幾個成品品號(可不填)
+  if (qty && !/^[1-9]\d{0,2}$/.test(qty)) throw new Error('數量請填 1~999 的整數');
+  r.qty = qty ? Number(qty) : '';
   return r;
 }
 // 全部申請紀錄 { 屬性名: 紀錄 };rev = 版次,wcode = 目前寫在 X: 檔裡的代號(空白=還沒寫入)
@@ -1198,7 +1201,7 @@ function projChange(email, b, del) {
 function projList() {
   var recs = projRecords(PropertiesService.getScriptProperties().getProperties());
   return { ok: true, items: Object.keys(recs).sort().map(function (k) { return recs[k]; }).filter(function (r) { return !r.del; }).map(function (r) {
-    return { code: r.code, name: r.name, type: r.type, order: r.order, year: r.year, customer: r.customer, plant: r.plant, item: r.item, location: r.location, email: r.email, time: r.time, done: r.done };
+    return { code: r.code, name: r.name, type: r.type, order: r.order, year: r.year, qty: r.qty || '', customer: r.customer, plant: r.plant, item: r.item, location: r.location, email: r.email, time: r.time, done: r.done };
   }) };
 }
 // 金鑰同 erp-sync(指令碼屬性 ERP_KEY)

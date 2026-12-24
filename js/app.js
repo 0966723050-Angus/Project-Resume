@@ -4242,7 +4242,7 @@
   const PROJ_PLACES = ['台南', '高雄', '新竹', '台中', '桃園', '中國'];
   let projForm = null; // 填到一半切到別頁再回來不清空
   let projEditing = null; // 編輯中的申請(表單內容);null = 新申請
-  const newProjForm = () => ({ rid: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), type: '', order: '', year: String(new Date().getFullYear()), customer: '', plant: '', item: '', location: '' });
+  const newProjForm = () => ({ rid: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), type: '', order: '', qty: '', year: String(new Date().getFullYear()), customer: '', plant: '', item: '', location: '' });
   const projName = (f) => (f.customer.trim() && f.item.trim() ? `${f.customer.trim()}_${f.plant.trim()}${f.item.trim()}` : '');
   async function loadApplied() { S.applied = (await gasPost({ a: 'projList' })).items || []; }
   function renderProjForm() {
@@ -4274,15 +4274,16 @@
     $('projSubmit').textContent = projEditing ? '儲存修改' : '申請';
     $('projCancel').hidden = !projEditing;
     $('projFields').replaceChildren(
-      ...(projEditing ? [roField('編輯中', projEditing.code)] : []),
+      ...(projEditing ? [h('div', { class: 'full' }, roField('編輯中', projEditing.code))] : []),
       select('專案類型', 'type', PROJ_TYPES.map(([c, t]) => [c, `${c} ${t}`])),
       select('訂單', 'order', [['1', '無'], ['2', '有']]),
       text('接案年度', 'year', { inputmode: 'numeric', maxlength: 4, readonly: projEditing ? true : null }),
+      text('數量', 'qty', { inputmode: 'numeric', maxlength: 3, placeholder: '分為幾個成品品號' }),
       text('客戶代碼(必填)', 'customer', { placeholder: '例:INX' }),
       text('廠區', 'plant', { placeholder: '例:TFT6' }),
       text('項目(必填)', 'item', { placeholder: '例:熱風改造' }),
-      field('專案名稱', nameEl),
       field('設備位置', h('div', {}, loc, other)),
+      h('div', { class: 'full' }, field('專案名稱', nameEl)),
     );
     paintName();
   }
@@ -4290,7 +4291,7 @@
     const items = (S.applied || []).slice().sort((a, b) => String(b.time).localeCompare(String(a.time)));
     $('projItems').replaceChildren(...items.map((p) => h('div', { class: 'panel' },
       h('b', {}, p.code), h('div', {}, p.name),
-      h('div', { class: 'hint' }, [p.location, '申請:' + (staffOfEmail(p.email)?.name || p.email), fmtDate(String(p.time).slice(0, 10)), p.done ? '' : '待寫入 X:'].filter(Boolean).join('・')),
+      h('div', { class: 'hint' }, [p.location, p.qty ? '數量 ' + p.qty : '', '申請:' + (staffOfEmail(p.email)?.name || p.email), fmtDate(String(p.time).slice(0, 10)), p.done ? '' : '待寫入 X:'].filter(Boolean).join('・')),
       can('projEdit') ? h('div', { class: 'btn-row' },
         h('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => editProj(p) }, '✎ 編輯'),
         h('button', { type: 'button', class: 'btn btn-danger-ghost btn-sm', onclick: () => deleteProj(p) }, '🗑 刪除')) : null)));
@@ -4303,7 +4304,7 @@
     loadApplied().then(renderProjItems).catch((err) => toast('讀取申請紀錄失敗:' + errMsg(err), 5000));
   }
   function editProj(p) {
-    projEditing = { code: p.code, type: p.type, order: String(p.order), year: String(p.year), customer: p.customer, plant: p.plant, item: p.item, location: p.location };
+    projEditing = { code: p.code, type: p.type, order: String(p.order), qty: String(p.qty || ''), year: String(p.year), customer: p.customer, plant: p.plant, item: p.item, location: p.location };
     $('projResult').hidden = true;
     renderProjForm();
     window.scrollTo(0, 0);
@@ -4333,7 +4334,7 @@
   }
   $('projSubmit').onclick = async () => {
     const f = projEditing || projForm;
-    const miss = !f.type ? '請選擇專案類型' : !f.order ? '請選擇訂單' : !/^20\d\d$/.test(f.year.trim()) ? '接案年度請填西元 4 碼' : !f.customer.trim() ? '請填寫客戶代碼' : !f.item.trim() ? '請填寫項目' : '';
+    const miss = !f.type ? '請選擇專案類型' : !f.order ? '請選擇訂單' : !/^20\d\d$/.test(f.year.trim()) ? '接案年度請填西元 4 碼' : f.qty.trim() && !/^[1-9]\d{0,2}$/.test(f.qty.trim()) ? '數量請填 1~999 的整數' : !f.customer.trim() ? '請填寫客戶代碼' : !f.item.trim() ? '請填寫項目' : '';
     if (miss) return toast(miss);
     const msg = projEditing
       ? `${f.code} → ${f.type} · ${projName(f)}\n類型或訂單有改時代號會跟著變;已填過舊代號的履歷/工時不會自動更新。`

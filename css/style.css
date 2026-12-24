@@ -220,6 +220,10 @@ main { flex: 1 0 auto; width: 100%; max-width: 900px; margin: 0 auto; padding: 1
   padding: 9px 12px; font-size: 16px; /* 16px 避免 iOS 自動放大 */
 }
 .field input[type="date"], .field input[type="datetime-local"] { -webkit-appearance: none; appearance: none; display: flex; align-items: center; text-align: left; }
+#projFields { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+#projFields .full { grid-column: 1 / -1; }
+#projFields input, #projFields select { width: 100%; box-sizing: border-box; }
+#projFields select { min-height: 44px; padding: 9px 12px; font-size: 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); color: var(--text); }
 .field textarea { resize: vertical; line-height: 1.5; min-height: 64px; }
 .field input:focus, .field textarea:focus { outline: 2px solid var(--primary); outline-offset: -1px; }
 .form-actions { display: flex; gap: 10px; margin-top: 4px; }

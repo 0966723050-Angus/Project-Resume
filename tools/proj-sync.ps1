@@ -60,6 +60,18 @@ function Set-Fields($ws, [int]$n, $r) {
   $ws.Cells.Item($n, 8).Value2 = "'" + $r.customer
   $ws.Cells.Item($n, 9).Value2 = if ($r.location) { "'" + $r.location } else { $null }
   $ws.Cells.Item($n, 10).Value2 = "'" + $r.name
+  # 「數量」依標題找欄;沒有這欄時加在最後一個標題右邊(有填數量才加)
+  $last = $ws.Cells.Item(1, $ws.Columns.Count).End(-4159).Column
+  $col = 0
+  for ($c = 1; $c -le $last; $c++) { if (([string]$ws.Cells.Item(1, $c).Value2).Trim() -eq '數量') { $col = $c; break } }
+  if (-not $col) {
+    if (-not $r.qty) { return }
+    $col = $last + 1
+    $null = $ws.Cells.Item(1, $last).Copy($ws.Cells.Item(1, $col))
+    $null = $ws.Cells.Item(1, $col).ClearComments()
+    $ws.Cells.Item(1, $col).Value2 = '數量'
+  }
+  $ws.Cells.Item($n, $col).Formula = [string]$r.qty   # 用 Formula:Value2 指定整數會轉型失敗;空字串 = 清空
 }
 try {
   [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
