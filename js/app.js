@@ -4297,6 +4297,7 @@
     $('projTest').textContent = projTesting ? '結束測試模式(回到正式申請)' : '🧪 測試模式';
     $('projTest').setAttribute('aria-pressed', String(projTesting));
     $('projCancel').hidden = !projEditing;
+    $('projClear').hidden = !!projEditing; // 編輯中用「取消編輯」
     $('projFields').replaceChildren(
       ...(projEditing ? [h('div', { class: 'full' }, roField('編輯中', projEditing.code))] : []),
       select('專案類型', 'type', PROJ_TYPES.map(([c, t]) => [c, `${c} ${t}`])),
@@ -4324,6 +4325,12 @@
     if (!items.length) $('projItems').replaceChildren(h('div', { class: 'empty small' }, '還沒有申請紀錄'));
   }
   $('projTest').onclick = () => { projTesting = !projTesting; $('projResult').hidden = true; renderProjForm(); };
+  $('projClear').onclick = async () => {
+    if (!(await confirmYes('清除欄位?', '已填寫的內容會全部清掉。', '清除'))) return;
+    projForm = null;
+    $('projResult').hidden = true;
+    renderProjForm();
+  };
   function showProj() {
     projTesting = false;
     renderProjForm();
