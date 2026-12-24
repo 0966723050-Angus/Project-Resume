@@ -4327,7 +4327,7 @@
     } finally { busy(''); }
   }
   async function deleteProj(p) {
-    if (!(await confirmYes('刪除專案代號', `刪除 ${p.code} ${p.name}?\nX: 基本資料.xlsx 中的該列也會刪除,此流水號不再使用。已填過此代號的履歷/工時不會跟著改。`, '刪除', 'btn-danger'))) return;
+    if (!(await confirmYes('刪除專案代號', `刪除 ${p.code} ${p.name}?\nX: 基本資料.xlsx 中的該列也會刪除,此流水號會回收給之後的申請。已填過此代號的履歷/工時不會跟著改。`, '刪除', 'btn-danger'))) return;
     if (projEditing && projEditing.code === p.code) projEditing = null;
     sendProj({ a: 'projDelete', code: p.code }, '🗑 已刪除');
   }

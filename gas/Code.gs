@@ -1157,21 +1157,24 @@ function projApply(email, b) {
   return projLock(function (props) {
     var all = props.getProperties();
     if (!all.PJ_MAX) throw new Error('公司電腦尚未回報目前流水號,請聯絡管理者');
-    var max = Number(JSON.parse(all.PJ_MAX)[r.year]) || 0, recs = projRecords(all);
+    var max = Number(JSON.parse(all.PJ_MAX)[r.year]) || 0, recs = projRecords(all), free = '';
     for (var k in recs) {
       var old = recs[k];
       if (old.rid === r.rid) return { ok: true, code: old.code, name: old.name }; // 同一次申請重送,不再給新號
-      if (old.year === r.year) max = Math.max(max, Number(old.seq));
+      if (old.year !== r.year) continue;
+      max = Math.max(max, Number(old.seq));
+      // 已刪除且公司電腦處理完(X: 該列已移除)的號碼回收,取最小的
+      if (old.del && old.done && (!free || old.seq < free)) free = old.seq;
     }
-    if (max >= 9999) throw new Error(r.year + ' 年度流水號已用完');
-    r.seq = ('000' + (max + 1)).slice(-4);
+    if (!free && max >= 9999) throw new Error(r.year + ' 年度流水號已用完');
+    r.seq = free || ('000' + (max + 1)).slice(-4);
     r.code = r.type + '-' + r.order + String(r.year).slice(-2) + r.seq;
     r.email = email; r.time = new Date().toISOString(); r.done = false; r.rev = 0; r.wcode = '';
     props.setProperty('PJ_' + r.year + '_' + r.seq, JSON.stringify(r));
     return { ok: true, code: r.code, name: r.name };
   });
 }
-// 編輯 / 刪除:年度與流水號不變(代號前段隨類型、訂單改);刪除只做記號,流水號不再重用
+// 編輯 / 刪除:年度與流水號不變(代號前段隨類型、訂單改);刪除只做記號,X: 移除後流水號回收
 function projChange(email, b, del) {
   projAllow(email, '專案代號編輯');
   var f = del ? null : projFields(b);
