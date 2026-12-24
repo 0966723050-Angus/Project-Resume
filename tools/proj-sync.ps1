@@ -31,31 +31,34 @@ function Close-Book { if ($script:wb) { $script:wb.Close($false); $script:wb = $
 function Read-Sheet($ws) {
   $n = $ws.UsedRange.Row + $ws.UsedRange.Rows.Count - 1
   $v = $ws.Range("A1:J$n").Value2
-  $last = 1; $max = @{}; $codes = @{}
+  $last = 1; $max = @{}; $codes = @{}; $rows = @{}
   for ($i = 2; $i -le $n; $i++) {
     $code = [string]$v[$i, 7]; $name = [string]$v[$i, 10]
     if ($code -or $name -or $v[$i, 2]) { $last = $i }
-    if ($code) { $codes[$code] = $name }
+    if ($code) { $codes[$code] = $name; $rows[$code] = $i }
     $y = 0; $s = 0
     if ($code -match '^[A-Z]{2}-\d(\d{2})(\d{4})$') { $y = 2000 + [int]$Matches[1]; $s = [int]$Matches[2] }
     elseif ([string]$v[$i, 4] -match '^20\d\d$' -and [string]$v[$i, 5] -match '^\d{1,4}$') { $y = [int]$v[$i, 4]; $s = [int]$v[$i, 5] }
     if ($y -and $s -gt [int]$max["$y"]) { $max["$y"] = $s }
   }
-  return @{ last = $last; max = $max; codes = $codes }
+  return @{ last = $last; max = $max; codes = $codes; rows = $rows }
 }
 function Add-Row($ws, [int]$n, $r) {
   $prev = $ws.Range("A$($n-1):N$($n-1)"); $row = $ws.Range("A${n}:N$n")
   $null = $prev.Copy($row)
   $null = $row.ClearContents(); $null = $row.ClearComments()
-  # 文字一律加 ' 前綴:不讓 Excel 當成公式或數字
-  $ws.Cells.Item($n, 2).Value2 = "'" + $r.type
-  $ws.Cells.Item($n, 3).Value2 = [int]$r.order
   $ws.Cells.Item($n, 4).Value2 = [int]$r.year
   $ws.Cells.Item($n, 5).Value2 = "'" + $r.seq
   $ws.Cells.Item($n, 6).Formula = "=RIGHT(D$n,2)&E$n"
   $ws.Cells.Item($n, 7).Formula = "=B$n&""-""&C$n&F$n"
+  Set-Fields $ws $n $r
+}
+# 可被編輯的欄位。文字一律加 ' 前綴:不讓 Excel 當成公式或數字
+function Set-Fields($ws, [int]$n, $r) {
+  $ws.Cells.Item($n, 2).Value2 = "'" + $r.type
+  $ws.Cells.Item($n, 3).Value2 = [int]$r.order
   $ws.Cells.Item($n, 8).Value2 = "'" + $r.customer
-  if ($r.location) { $ws.Cells.Item($n, 9).Value2 = "'" + $r.location }
+  $ws.Cells.Item($n, 9).Value2 = if ($r.location) { "'" + $r.location } else { $null }
   $ws.Cells.Item($n, 10).Value2 = "'" + $r.name
 }
 try {
@@ -81,21 +84,28 @@ try {
 
   $ws = Open-Sheet $false
   if ($script:wb.ReadOnly) { Log "基本資料.xlsx 使用中,$($pending.Count) 筆下次再寫"; exit 0 }
-  $info = Read-Sheet $ws
-  $done = @(); $added = 0
+  $done = @(); $changed = 0
+  function Backup { if (-not $script:changed) { Copy-Item -LiteralPath $Path -Destination (Join-Path $dir 'proj-backup.xlsx') -Force }; $script:changed++ }
   foreach ($r in $pending) {
-    if ($info.codes.ContainsKey($r.code)) {
-      if ($info.codes[$r.code] -eq $r.name) { $done += $r.code }
-      else { Log "重號:$($r.code) 已被「$($info.codes[$r.code])」使用,申請「$($r.name)」($($r.email))未寫入,請人工處理" }
-      continue
+    $info = Read-Sheet $ws   # 刪列後列號會變,每筆重讀
+    $old = if ($r.wcode -and $info.rows.ContainsKey($r.wcode)) { $info.rows[$r.wcode] } else { 0 }
+    $same = $info.codes.ContainsKey($r.code) -and $info.codes[$r.code] -eq $r.name
+    $written = $r.code
+    if ($r.del) {
+      if (-not $old -and $same) { $old = $info.rows[$r.code] }
+      if ($old) { Backup; $null = $ws.Rows.Item($old).Delete(); Log "刪除第 $old 列:$($r.code) $($r.name)" }
+      $written = ''
+    } elseif ($old) {
+      if ($r.code -ne $r.wcode -and $info.rows.ContainsKey($r.code)) { Log "重號:$($r.code) 已存在,$($r.wcode) 的修改未寫入,請人工處理"; continue }
+      Backup; Set-Fields $ws $old $r; Log "更新第 $old 列:$($r.wcode) → $($r.code) $($r.name)"
+    } elseif ($info.codes.ContainsKey($r.code)) {
+      if (-not $same) { Log "重號:$($r.code) 已被「$($info.codes[$r.code])」使用,申請「$($r.name)」($($r.email))未寫入,請人工處理"; continue }
+    } else {
+      Backup; Add-Row $ws ($info.last + 1) $r; Log "寫入第 $($info.last + 1) 列:$($r.code) $($r.name)($($r.email))"
     }
-    if (-not $added) { Copy-Item -LiteralPath $Path -Destination (Join-Path $dir 'proj-backup.xlsx') -Force }
-    $info.last++; $added++
-    Add-Row $ws $info.last $r
-    $info.codes[$r.code] = $r.name; $done += $r.code
-    Log "寫入第 $($info.last) 列:$($r.code) $($r.name)($($r.email))"
+    $done += @{ year = $r.year; seq = $r.seq; rev = $r.rev; wcode = $written }
   }
-  if ($added) { $script:wb.Save() }
+  if ($changed) { $script:wb.Save() }
   Close-Book
   if ($done.Count -and -not $PendingFile) { $null = Send @{ done = $done } }
 } catch {

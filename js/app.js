@@ -90,6 +90,8 @@
       WorkList.available().then((ok) => { $('navWork').hidden = $('navGantt').hidden = !ok; });
       if (can('pmView')) pmLoad(false, true).then(() => { if (!$('listView').hidden) fillCodeFilter(); }).catch(() => {}); // 專案清單以專案管理檔為準
       route();
+      // 申請的新代號:背景載入後補進已開著的清單
+      loadApplied().then(() => { if (!$('listView').hidden) fillCodeFilter(); else if (!$('remainView').hidden) fillRemainProjects($('rProject').value); }).catch(() => {});
     } catch (err) {
       if (err && err.type === 'redirect_stuck') { busy(''); openInBrowser(true); } else toast(errMsg(err), 5000);
     } finally { busy(''); }
@@ -194,6 +196,7 @@
   function applyPerms() {
     $('navSettings').hidden = !can('settings');
     $('navPm').hidden = !can('pmView');
+    $('navProj').hidden = !(can('projApply') || can('projEdit'));
     $('addRemain').hidden = !can('remain');
     document.body.classList.toggle('pm-ro', !can('pmEdit'));
     // 側邊選單顯示本帳號目前生效的權限與資料版本(方便確認權限是否已套用)
@@ -249,7 +252,7 @@
     else if (parts[0] === 'hours' && parts[1] === 'stats' && can('hoursAll')) showHourStats({ from: q.get('m'), to: q.get('to'), code: q.get('code') });
     else if (parts[0] === 'hours' && parts[1] === 'sum' && can('hoursAll')) showHourSum({ from: q.get('m'), to: q.get('to'), code: q.get('code') });
     else if (parts[0] === 'hours') showHours();
-    else if (parts[0] === 'proj') showProj();
+    else if (parts[0] === 'proj' && (can('projApply') || can('projEdit'))) showProj();
     else if (parts[0] === 'work') WorkList.show('list');
     else if (parts[0] === 'gantt') WorkList.show('gantt');
     else showList();
@@ -323,7 +326,10 @@
   function projList() {
     const base = S.pm && S.pm.data ? pmProjects() : lists().projects;
     const have = new Set(base.map((p) => p.code));
-    return [...base, ...supportList().filter((p) => !have.has(p.code))];
+    // 網站「專案代號申請」的新代號(還沒進專案管理檔的)也列入各下拉選單
+    const fresh = (S.applied || []).filter((p) => !have.has(p.code)).map((p) => ({ code: p.code, name: p.name, applied: true }));
+    fresh.forEach((p) => have.add(p.code));
+    return [...base, ...fresh, ...supportList().filter((p) => !have.has(p.code))];
   }
   async function syncChoiceProjects() {
     if (!can('pmEdit') || !S.pm || !S.pm.data) return;
@@ -1684,7 +1690,7 @@
   function remainProjects() {
     const map = new Map();
     for (const it of allRmItems()) if (it.code && !map.has(it.code)) map.set(it.code, it.name || '');
-    for (const p of projList()) if (p.code && map.has(p.code) && p.name) map.set(p.code, p.name); // 名稱以專案清單為準
+    for (const p of projList()) if (p.code && p.name && (p.applied || map.has(p.code))) map.set(p.code, p.name); // 名稱以專案清單為準;新申請的代號也列出
     return [...map.entries()].sort((a, b) => newestFirst(a[0], b[0]));
   }
   // 專案選單:預設只列未結案的專案(還有 Open 事項);選單最後可切換顯示全部(含已結案)
@@ -1699,8 +1705,8 @@
     for (const [c, n] of projects) {
       const rs = all.filter((r) => r.code === c);
       const open = rs.filter((r) => r.status !== 'Close').length;
-      if (!S.rpAll && !open && c !== code) continue;
-      sel.append(h('option', { value: c }, `${c} ${n}(${open ? 'Open ' + open + ' / ' : '已結案 · '}${rs.length})`));
+      if (!S.rpAll && !open && c !== code && !(S.applied || []).some((p) => p.code === c)) continue;
+      sel.append(h('option', { value: c }, `${c} ${n}(${open ? 'Open ' + open + ' / ' : rs.length ? '已結案 · ' : ''}${rs.length})`));
     }
     if (code && !projects.some(([c]) => c === code)) sel.append(h('option', { value: code }, `${code}(0)`));
     sel.append(h('option', { value: S.rpAll ? RP_OPEN : RP_ALL, 'data-reopen': '' }, S.rpAll ? '↩ 只顯示未結案專案' : '📂 顯示全部專案(含已結案)…'));
@@ -2269,6 +2275,7 @@
     const sel = $('pmPick');
     const seen = new Map();
     for (const r of S.pm.data.records) if (r.code && !seen.has(r.code)) seen.set(r.code, r.name || '');
+    for (const p of S.applied || []) if (!seen.has(p.code)) seen.set(p.code, p.name);
     const codes = [...seen.keys()].sort(newestFirst);
     sel.innerHTML = '';
     sel.append(h('option', { value: '' }, '📋 從清單選取專案…'), ...codes.map((c) => h('option', { value: c }, `${c} ${seen.get(c)}`)));
@@ -4234,10 +4241,12 @@
   const PROJ_TYPES = [['EQ', '設備買賣'], ['PA', '零件買賣'], ['MD', '設備改造'], ['AF', '叫修服務'], ['ST', '設備拆裝'], ['MO', '設備移機'], ['SF', '軟體'], ['EL', '電控']];
   const PROJ_PLACES = ['台南', '高雄', '新竹', '台中', '桃園', '中國'];
   let projForm = null; // 填到一半切到別頁再回來不清空
+  let projEditing = null; // 編輯中的申請(表單內容);null = 新申請
   const newProjForm = () => ({ rid: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), type: '', order: '', year: String(new Date().getFullYear()), customer: '', plant: '', item: '', location: '' });
   const projName = (f) => (f.customer.trim() && f.item.trim() ? `${f.customer.trim()}_${f.plant.trim()}${f.item.trim()}` : '');
-  function showProj() {
-    const f = projForm || (projForm = newProjForm());
+  async function loadApplied() { S.applied = (await gasPost({ a: 'projList' })).items || []; }
+  function renderProjForm() {
+    const f = projEditing || projForm || (projForm = newProjForm());
     const nameEl = h('input', { type: 'text', readonly: true, tabindex: '-1', placeholder: '客戶代碼_廠區項目(自動組成)' });
     const paintName = () => { nameEl.value = projName(f); };
     const select = (label, key, options) => {
@@ -4261,10 +4270,14 @@
     other.hidden = !manual;
     loc.addEventListener('change', () => { other.hidden = loc.value !== '*'; f.location = loc.value === '*' ? other.value : loc.value; if (!other.hidden) other.focus(); });
     other.addEventListener('input', () => { f.location = other.value; });
+    $('projForm').hidden = !(projEditing ? can('projEdit') : can('projApply'));
+    $('projSubmit').textContent = projEditing ? '儲存修改' : '申請';
+    $('projCancel').hidden = !projEditing;
     $('projFields').replaceChildren(
+      ...(projEditing ? [roField('編輯中', projEditing.code)] : []),
       select('專案類型', 'type', PROJ_TYPES.map(([c, t]) => [c, `${c} ${t}`])),
       select('訂單', 'order', [['1', '無'], ['2', '有']]),
-      text('接案年度', 'year', { inputmode: 'numeric', maxlength: 4 }),
+      text('接案年度', 'year', { inputmode: 'numeric', maxlength: 4, readonly: projEditing ? true : null }),
       text('客戶代碼(必填)', 'customer', { placeholder: '例:INX' }),
       text('廠區', 'plant', { placeholder: '例:TFT6' }),
       text('項目(必填)', 'item', { placeholder: '例:熱風改造' }),
@@ -4272,24 +4285,61 @@
       field('設備位置', h('div', {}, loc, other)),
     );
     paintName();
+  }
+  function renderProjItems() {
+    const items = (S.applied || []).slice().sort((a, b) => String(b.time).localeCompare(String(a.time)));
+    $('projItems').replaceChildren(...items.map((p) => h('div', { class: 'panel' },
+      h('b', {}, p.code), h('div', {}, p.name),
+      h('div', { class: 'hint' }, [p.location, '申請:' + (staffOfEmail(p.email)?.name || p.email), fmtDate(String(p.time).slice(0, 10)), p.done ? '' : '待寫入 X:'].filter(Boolean).join('・')),
+      can('projEdit') ? h('div', { class: 'btn-row' },
+        h('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => editProj(p) }, '✎ 編輯'),
+        h('button', { type: 'button', class: 'btn btn-danger-ghost btn-sm', onclick: () => deleteProj(p) }, '🗑 刪除')) : null)));
+    if (!items.length) $('projItems').replaceChildren(h('div', { class: 'empty small' }, '還沒有申請紀錄'));
+  }
+  function showProj() {
+    renderProjForm();
+    renderProjItems();
     showView('projView', { title: '專案代號申請' });
+    loadApplied().then(renderProjItems).catch((err) => toast('讀取申請紀錄失敗:' + errMsg(err), 5000));
+  }
+  function editProj(p) {
+    projEditing = { code: p.code, type: p.type, order: String(p.order), year: String(p.year), customer: p.customer, plant: p.plant, item: p.item, location: p.location };
+    $('projResult').hidden = true;
+    renderProjForm();
+    window.scrollTo(0, 0);
+  }
+  $('projCancel').onclick = () => { projEditing = null; renderProjForm(); };
+  // 送出申請 / 修改 / 刪除,成功後重新讀取紀錄
+  async function sendProj(body, title) {
+    busy('處理中…');
+    try {
+      const j = await gasPost(body);
+      projEditing = null;
+      if (body.a === 'proj') projForm = null;
+      $('projResult').replaceChildren(h('div', { class: 'panel-title' }, title), roField('專案代號', j.code), roField('專案名稱', j.name));
+      $('projResult').hidden = false;
+      await loadApplied().catch(() => toast('清單更新失敗,請重新整理'));
+      renderProjForm();
+      renderProjItems();
+      $('projResult').scrollIntoView({ block: 'center' });
+    } catch (err) {
+      toast('失敗:' + errMsg(err), 6000);
+    } finally { busy(''); }
+  }
+  async function deleteProj(p) {
+    if (!(await confirmYes('刪除專案代號', `刪除 ${p.code} ${p.name}?\nX: 基本資料.xlsx 中的該列也會刪除,此流水號不再使用。已填過此代號的履歷/工時不會跟著改。`, '刪除', 'btn-danger'))) return;
+    if (projEditing && projEditing.code === p.code) projEditing = null;
+    sendProj({ a: 'projDelete', code: p.code }, '🗑 已刪除');
   }
   $('projSubmit').onclick = async () => {
-    const f = projForm;
+    const f = projEditing || projForm;
     const miss = !f.type ? '請選擇專案類型' : !f.order ? '請選擇訂單' : !/^20\d\d$/.test(f.year.trim()) ? '接案年度請填西元 4 碼' : !f.customer.trim() ? '請填寫客戶代碼' : !f.item.trim() ? '請填寫項目' : '';
     if (miss) return toast(miss);
-    if (!(await confirmYes('送出申請?', `${f.type} · ${projName(f)}(送出後即占用一個流水號)`, '申請'))) return;
-    busy('申請中…');
-    try {
-      const j = await gasPost({ a: 'proj', ...f, year: f.year.trim() });
-      $('projResult').replaceChildren(h('div', { class: 'panel-title' }, '✅ 申請完成'), roField('專案代號', j.code), roField('專案名稱', j.name));
-      $('projResult').hidden = false;
-      projForm = null;
-      showProj();
-      $('projResult').scrollIntoView();
-    } catch (err) {
-      toast('申請失敗:' + errMsg(err), 6000);
-    } finally { busy(''); }
+    const msg = projEditing
+      ? `${f.code} → ${f.type} · ${projName(f)}\n類型或訂單有改時代號會跟著變;已填過舊代號的履歷/工時不會自動更新。`
+      : `${f.type} · ${projName(f)}(送出後即占用一個流水號)`;
+    if (!(await confirmYes(projEditing ? '儲存修改?' : '送出申請?', msg, projEditing ? '儲存' : '申請'))) return;
+    sendProj({ ...f, a: projEditing ? 'projEdit' : 'proj', year: f.year.trim() }, projEditing ? '✅ 已儲存修改' : '✅ 申請完成');
   };
 
   // 近期工作項目 / 甘特圖(js/worklist.js)

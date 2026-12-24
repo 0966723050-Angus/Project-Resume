@@ -55,7 +55,7 @@
     <a class="drawer-item" href="#/gantt" data-nav="gantt" id="navGantt" hidden>📊 工作項目甘特圖</a>
     <a class="drawer-item" href="#/pm" data-nav="pm" id="navPm" hidden>📁 專案管理</a>
     <a class="drawer-item" href="#/hours" data-nav="hours">⏱️ 工時統計</a>
-    <a class="drawer-item" href="#/proj" data-nav="proj">＋ 專案代號申請</a>
+    <a class="drawer-item" href="#/proj" data-nav="proj" id="navProj" hidden>＋ 專案代號申請</a>
     <a class="drawer-item" href="#/settings" data-nav="settings" id="navSettings" hidden>⚙️ 設定</a>
     <div class="drawer-foot">
       <div id="userLine" class="drawer-user"></div>
@@ -275,11 +275,14 @@
 
     <!-- 專案代號申請 -->
     <section id="projView" class="view" hidden>
-      <form autocomplete="off" onsubmit="return false">
+      <form id="projForm" autocomplete="off" onsubmit="return false">
         <div class="panel"><div id="projFields" class="fields"></div></div>
         <button id="projSubmit" class="btn btn-primary wide" type="button">申請</button>
+        <button id="projCancel" class="btn btn-ghost wide" type="button" hidden>取消編輯</button>
       </form>
       <div id="projResult" class="panel" hidden></div>
+      <h2 class="hr-list-title">申請紀錄</h2>
+      <div id="projItems" class="card-list"></div>
     </section>
 
     <!-- 設定 -->

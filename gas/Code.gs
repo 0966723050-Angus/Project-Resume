@@ -16,6 +16,8 @@
  *   POST {a:'ding', id, k, token}            → 由釘釘群組機器人發送「標題=連結」訊息 → { ok }(需公司帳號登入)
  *   POST {a:'cal', token}                    → 依 Work List.xlsm 同步「已排定」項目到 Google 日曆 → { ok, created, updated, removed }(需公司帳號登入)
  *   POST {a:'proj', token, rid, type, order, year, customer, plant, item, location} → 專案代號申請,給流水號 → { ok, code, name }
+ *   POST {a:'projEdit' | 'projDelete', token, code, …} → 修改/刪除申請(需「專案代號編輯」權限;申請需「專案代號申請」)
+ *   POST {a:'projList', token}               → 全部申請(網站下拉選單與申請紀錄用) → { ok, items }
  *   POST {a:'projSync', key, max, done}      → 公司電腦 tools/proj-sync.ps1:回報 X: 各年度最大流水號、已寫入者 → { ok, pending }
  *   token = 網頁登入取得的 Google 存取權杖;由 staffOf() 驗證是本 App 發出、且為公司網域帳號
  */
@@ -52,6 +54,9 @@ function doPost(e) {
     if (b.a === 'erp') return json(erpOut(String(b.key || ''), String(b.since || '')));
     if (b.a === 'tok') return json(tokenBroker(b));
     if (b.a === 'proj') return json(projApply(staffOf(b.token), b));
+    if (b.a === 'projEdit') return json(projChange(staffOf(b.token), b));
+    if (b.a === 'projDelete') return json(projChange(staffOf(b.token), b, true));
+    if (b.a === 'projList') { staffOf(b.token); return json(projList()); }
     if (b.a === 'projSync') return json(projSync(b));
     if (b.a === 'cal') { staffOf(b.token); return json(syncCalendar()); }
     if (b.a === 'overdue') return json(dingOverdue(staffOf(b.token), !!b.preview));
@@ -1100,7 +1105,15 @@ function erpKeySetup() {
 // 申請資料存「指令碼屬性」PJ_<年度>_<流水號>(只有本程式讀得到);公司電腦 tools/proj-sync.ps1 再寫進 X:\基本資料.xlsx
 // PJ_MAX = 公司電腦回報的各年度最大流水號;還沒回報過就不給號,避免和既有資料重號
 var PROJ_TYPES = ['EQ', 'PA', 'MD', 'AF', 'ST', 'MO', 'SF', 'EL'];
-function projApply(email, b) {
+// 權限同網站「設定 → 權限」;管理者(本程式執行身分)固定擁有
+function projAllow(email, label) {
+  if (email === String(Session.getEffectiveUser().getEmail() || '').toLowerCase()) return;
+  var t = tableOf(readGrid(getFile(), PERM_SHEET));
+  var ok = t.rows.some(function (row) { return cellText(row, t.col['人員']).toLowerCase() === email && isYes(cellText(row, t.col[label])); });
+  if (!ok) throw new Error('沒有「' + label + '」權限');
+}
+// 欄位檢查(申請與編輯共用)
+function projFields(b) {
   var text = function (v, label, required) {
     var s = String(v || '').replace(/\s+/g, ' ').trim();
     if (required && !s) throw new Error('請填寫' + label);
@@ -1109,55 +1122,99 @@ function projApply(email, b) {
     return s;
   };
   var r = {
-    rid: String(b.rid || ''), type: String(b.type || ''), order: Number(b.order), year: Number(b.year),
+    type: String(b.type || ''), order: Number(b.order),
     customer: text(b.customer, '客戶代碼', true), plant: text(b.plant, '廠區'), item: text(b.item, '項目', true),
     location: text(b.location, '設備位置'),
   };
   if (PROJ_TYPES.indexOf(r.type) < 0) throw new Error('請選擇專案類型');
   if (r.order !== 1 && r.order !== 2) throw new Error('請選擇訂單');
-  if (!(r.year >= 2000 && r.year <= 2099 && r.year % 1 === 0)) throw new Error('接案年度不正確');
-  if (!r.rid) throw new Error('請重新整理網頁後再試');
   r.name = r.customer + '_' + r.plant + r.item;
-
+  return r;
+}
+// 全部申請紀錄 { 屬性名: 紀錄 };rev = 版次,wcode = 目前寫在 X: 檔裡的代號(空白=還沒寫入)
+function projRecords(all) {
+  var out = {};
+  for (var k in all) {
+    if (!/^PJ_\d{4}_\d{4}$/.test(k)) continue;
+    var r = JSON.parse(all[k]);
+    r.rev = r.rev || 0;
+    if (r.wcode === undefined) r.wcode = r.done ? r.code : '';
+    out[k] = r;
+  }
+  return out;
+}
+function projLock(fn) {
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(20000)) throw new Error('系統忙碌中,請稍後再試');
-  try {
-    var props = PropertiesService.getScriptProperties(), all = props.getProperties();
+  try { return fn(PropertiesService.getScriptProperties()); } finally { lock.releaseLock(); }
+}
+function projApply(email, b) {
+  projAllow(email, '專案代號申請');
+  var r = projFields(b);
+  r.rid = String(b.rid || ''); r.year = Number(b.year);
+  if (!(r.year >= 2000 && r.year <= 2099 && r.year % 1 === 0)) throw new Error('接案年度不正確');
+  if (!r.rid) throw new Error('請重新整理網頁後再試');
+  return projLock(function (props) {
+    var all = props.getProperties();
     if (!all.PJ_MAX) throw new Error('公司電腦尚未回報目前流水號,請聯絡管理者');
-    var max = Number(JSON.parse(all.PJ_MAX)[r.year]) || 0;
-    for (var k in all) {
-      var m = /^PJ_(\d{4})_(\d{4})$/.exec(k);
-      if (!m) continue;
-      var old = JSON.parse(all[k]);
+    var max = Number(JSON.parse(all.PJ_MAX)[r.year]) || 0, recs = projRecords(all);
+    for (var k in recs) {
+      var old = recs[k];
       if (old.rid === r.rid) return { ok: true, code: old.code, name: old.name }; // 同一次申請重送,不再給新號
-      if (Number(m[1]) === r.year) max = Math.max(max, Number(m[2]));
+      if (old.year === r.year) max = Math.max(max, Number(old.seq));
     }
     if (max >= 9999) throw new Error(r.year + ' 年度流水號已用完');
     r.seq = ('000' + (max + 1)).slice(-4);
     r.code = r.type + '-' + r.order + String(r.year).slice(-2) + r.seq;
-    r.email = email; r.time = new Date().toISOString(); r.done = false;
+    r.email = email; r.time = new Date().toISOString(); r.done = false; r.rev = 0; r.wcode = '';
     props.setProperty('PJ_' + r.year + '_' + r.seq, JSON.stringify(r));
     return { ok: true, code: r.code, name: r.name };
-  } finally { lock.releaseLock(); }
+  });
+}
+// 編輯 / 刪除:年度與流水號不變(代號前段隨類型、訂單改);刪除只做記號,流水號不再重用
+function projChange(email, b, del) {
+  projAllow(email, '專案代號編輯');
+  var f = del ? null : projFields(b);
+  return projLock(function (props) {
+    var recs = projRecords(props.getProperties());
+    for (var k in recs) {
+      var r = recs[k];
+      if (r.code !== String(b.code || '') || r.del) continue;
+      if (del) r.del = true;
+      else {
+        for (var p in f) r[p] = f[p];
+        r.code = r.type + '-' + r.order + String(r.year).slice(-2) + r.seq;
+      }
+      r.rev++; r.done = false; r.editor = email;
+      props.setProperty(k, JSON.stringify(r));
+      return { ok: true, code: r.code, name: r.name };
+    }
+    throw new Error('找不到這筆申請(可能已被修改或刪除),請重新整理');
+  });
+}
+function projList() {
+  var recs = projRecords(PropertiesService.getScriptProperties().getProperties());
+  return { ok: true, items: Object.keys(recs).sort().map(function (k) { return recs[k]; }).filter(function (r) { return !r.del; }).map(function (r) {
+    return { code: r.code, name: r.name, type: r.type, order: r.order, year: r.year, customer: r.customer, plant: r.plant, item: r.item, location: r.location, email: r.email, time: r.time, done: r.done };
+  }) };
 }
 // 金鑰同 erp-sync(指令碼屬性 ERP_KEY)
 function projSync(b) {
-  var props = PropertiesService.getScriptProperties();
-  var want = props.getProperty('ERP_KEY');
+  var want = PropertiesService.getScriptProperties().getProperty('ERP_KEY');
   if (!want || String(b.key || '') !== want) throw new Error('金鑰不符');
-  var lock = LockService.getScriptLock();
-  if (!lock.tryLock(20000)) throw new Error('系統忙碌中,請稍後再試');
-  try {
+  return projLock(function (props) {
     if (b.max) props.setProperty('PJ_MAX', JSON.stringify(b.max));
-    var done = [].concat(b.done || []), all = props.getProperties(), pending = [];
-    Object.keys(all).sort().forEach(function (k) {
-      if (!/^PJ_\d{4}_\d{4}$/.test(k)) return;
-      var r = JSON.parse(all[k]);
-      if (done.indexOf(r.code) >= 0 && !r.done) { r.done = true; props.setProperty(k, JSON.stringify(r)); }
-      if (!r.done) pending.push(r);
+    var recs = projRecords(props.getProperties()), pending = [];
+    [].concat(b.done || []).forEach(function (d) {
+      var k = 'PJ_' + d.year + '_' + d.seq, r = recs[k];
+      if (!r) return;
+      r.wcode = String(d.wcode || '');
+      if (d.rev === r.rev) r.done = true; // 寫入期間又被改過的,下一輪再寫
+      props.setProperty(k, JSON.stringify(r));
     });
+    Object.keys(recs).sort().forEach(function (k) { if (!recs[k].done) pending.push(recs[k]); });
     return { ok: true, pending: pending };
-  } finally { lock.releaseLock(); }
+  });
 }
 
 // ---------- 近期工作項目 → Google 日曆(App 存檔後呼叫 ?a=cal;也可在編輯器直接執行 syncCalendar) ----------
