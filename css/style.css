@@ -230,6 +230,13 @@ main { flex: 1 0 auto; width: 100%; max-width: 900px; margin: 0 auto; padding: 1
 #projFields .proj-rows input { min-height: 44px; padding: 9px 12px; font-size: 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); color: var(--text); }
 #projFields input, #projFields select { width: 100%; box-sizing: border-box; }
 #projFields select { min-height: 44px; padding: 9px 12px; font-size: 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); color: var(--text); }
+/* 專案代號申請:標題 14 黑粗、內容 12 藍粗;深色模式改淺色字,黑字會看不到 */
+#projView { --proj-label: #000; --proj-value: #1d4ed8; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) #projView { --proj-label: var(--text); --proj-value: #60a5fa; } }
+:root[data-theme="dark"] #projView { --proj-label: var(--text); --proj-value: #60a5fa; }
+#projFields .flabel { font-size: 14px; font-weight: 700; color: var(--proj-label); }
+#projFields input, #projFields select, #projFields .proj-rows input, #projFields .ro-val, #projFields .proj-rows > span:not(.flabel) { font-size: 12px; font-weight: 700; color: var(--proj-value); }
+#projFields input::placeholder { font-weight: 400; }
 .field textarea { resize: vertical; line-height: 1.5; min-height: 64px; }
 .field input:focus, .field textarea:focus { outline: 2px solid var(--primary); outline-offset: -1px; }
 .form-actions { display: flex; gap: 10px; margin-top: 4px; }
