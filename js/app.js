@@ -4385,7 +4385,7 @@
     if (bad >= 0) return toast(`請填寫項次 ${bad + 1} 的品名與規格`);
     const msg = projEditing
       ? `${f.code} → ${f.type} · ${projName(f)}\n類型或訂單有改時代號會跟著變;已填過舊代號的履歷/工時不會自動更新。`
-      : `${f.type} · ${projName(f)}(${projTesting ? '測試模式,不寫入、不占號' : '送出後即占用一個流水號'})`;
+      : `${f.type} · ${projName(f)}${projTesting ? '(測試模式,不寫入、不占號)' : ''}`;
     if (!(await confirmYes(projEditing ? '儲存修改?' : '送出申請?', msg, projEditing ? '儲存' : '申請'))) return;
     sendProj({ ...f, items, a: projEditing ? 'projEdit' : 'proj', year: f.year.trim() }, projEditing ? '✅ 已儲存修改' : '✅ 申請完成');
   };
