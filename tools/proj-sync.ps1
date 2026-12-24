@@ -11,6 +11,25 @@ function Log($m) {
   if ((Test-Path $logFile) -and (Get-Item $logFile).Length -gt 200KB) { Get-Content $logFile -Tail 200 | Set-Content $logFile -Encoding UTF8 }
   Add-Content -Path $logFile -Value ((Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + ' ' + $m) -Encoding UTF8
 }
+# 寫入 X: 後排進 ERP(PJTI08)待建清單;網站測試模式不會有 pending,所以不會執行
+$erpQueue = Join-Path $dir 'proj-erp.queue'
+$erpScript = Join-Path $dir '..\..\ERP\ERP-ProjCreate.ps1'
+function Update-ErpQueue($changes) {
+  $q = @()
+  if (Test-Path $erpQueue) { $q = @(Get-Content $erpQueue -Raw -Encoding UTF8 | ConvertFrom-Json | ForEach-Object { $_ }) }
+  foreach ($c in $changes) {
+    $hit = @($q | Where-Object { $c.old -and $_.code -eq $c.old })
+    if ($c.old -and -not $hit) { Log "ERP 未同步:$($c.old) 的修改/刪除請自行到 PJTI08 處理" }
+    $q = @($q | Where-Object { $_.code -ne $c.old })
+    if ($c.code -and (-not $c.old -or $hit)) { $q += [pscustomobject]@{ code = $c.code; name = $c.name; tries = 0 } }
+  }
+  ConvertTo-Json -InputObject @($q) | Set-Content $erpQueue -Encoding UTF8
+}
+function Invoke-Erp {
+  if ($PendingFile -or -not (Test-Path $erpQueue) -or -not (Test-Path $erpScript)) { return }
+  $ErrorActionPreference = 'Continue'
+  & powershell -NoProfile -ExecutionPolicy Bypass -File $erpScript -Queue $erpQueue | ForEach-Object { if ($_ -notlike 'OK:wait*') { Log "ERP $_" } }
+}
 function Send($body) {
   $body.a = 'projSync'; $body.key = $script:key
   $r = Invoke-RestMethod -Uri $url -Method Post -Body ([Text.Encoding]::UTF8.GetBytes(($body | ConvertTo-Json -Compress -Depth 4))) -ContentType 'application/json; charset=utf-8' -TimeoutSec 90
@@ -153,11 +172,11 @@ try {
     $pending = @((Send $body).pending)
     Set-Content $stateFile $stamp
   }
-  if (-not $pending.Count) { exit 0 }
+  if (-not $pending.Count) { Invoke-Erp; exit 0 }
 
   $ws = Open-Sheet $false
   if ($script:wb.ReadOnly) { Log "基本資料.xlsx 使用中,$($pending.Count) 筆下次再寫"; exit 0 }
-  $done = @(); $changed = 0
+  $done = @(); $changed = 0; $erp = @()
   function Backup { if (-not $script:changed) { Copy-Item -LiteralPath $Path -Destination (Join-Path $dir 'proj-backup.xlsx') -Force }; $script:changed++ }
   foreach ($r in $pending) {
     $info = Read-Sheet $ws   # 刪列後列號會變,每筆重讀
@@ -171,20 +190,25 @@ try {
       if (-not $old -and $same) { $old = $info.rows[$r.code] }
       if ($old) { Backup; $null = $ws.Rows.Item($old).Delete(); Log "刪除第 $old 列:$($r.code) $($r.name)" }
       $written = ''
+      $erp += @{ old = [string]$r.wcode; code = '' }
     } elseif ($old) {
       if ($r.code -ne $r.wcode -and $info.rows.ContainsKey($r.code)) { Log "重號:$($r.code) 已存在,$($r.wcode) 的修改未寫入,請人工處理"; continue }
       Backup; Set-Fields $ws $old $r; Log "更新第 $old 列:$($r.wcode) → $($r.code) $($r.name)"
+      $erp += @{ old = [string]$r.wcode; code = $r.code; name = $r.name }
     } elseif ($info.codes.ContainsKey($r.code)) {
       if (-not $same) { Log "重號:$($r.code) 已被「$($info.codes[$r.code])」使用,申請「$($r.name)」($($r.email))未寫入,請人工處理"; continue }
     } else {
       Backup; Add-Row $ws ($info.last + 1) $r; Log "寫入第 $($info.last + 1) 列:$($r.code) $($r.name)($($r.email))"
+      $erp += @{ old = ''; code = $r.code; name = $r.name }
     }
     $wp = Set-Items $r $owners
     $done += @{ year = $r.year; seq = $r.seq; rev = $r.rev; wcode = $written; wp = $wp }
   }
   if ($changed) { $script:wb.Save() }
   Close-Book
+  if ($erp.Count -and -not $PendingFile) { Update-ErpQueue $erp }
   if ($done.Count -and -not $PendingFile) { $null = Send @{ done = $done } }
+  Invoke-Erp
 } catch {
   Log ('錯誤:' + $_.Exception.Message)
   exit 1

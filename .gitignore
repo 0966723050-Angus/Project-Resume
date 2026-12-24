@@ -4,3 +4,4 @@ __pycache__/
 tools/erp-sync.key
 tools/proj-sync.log
 tools/proj-sync.state
+tools/proj-erp.queue
