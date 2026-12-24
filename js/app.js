@@ -4242,23 +4242,44 @@
   const PROJ_PLACES = ['台南', '高雄', '新竹', '台中', '桃園', '中國'];
   let projForm = null; // 填到一半切到別頁再回來不清空
   let projEditing = null; // 編輯中的申請(表單內容);null = 新申請
-  const newProjForm = () => ({ rid: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), type: '', order: '', qty: '', year: String(new Date().getFullYear()), customer: '', plant: '', item: '', location: '' });
+  const newProjForm = () => ({ rid: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), type: '', order: '', qty: '', items: [], year: String(new Date().getFullYear()), customer: '', plant: '', item: '', location: '' });
   const projName = (f) => (f.customer.trim() && f.item.trim() ? `${f.customer.trim()}_${f.plant.trim()}${f.item.trim()}` : '');
   async function loadApplied() { S.applied = (await gasPost({ a: 'projList' })).items || []; }
+  // EQ / MD 且有數量時,要逐項填品名、規格;回傳列數(0 = 不需要)
+  const PROJ_MAX_ITEMS = 20;
+  const projRows = (f) => (['EQ', 'MD'].includes(f.type) && /^[1-9]\d{0,2}$/.test(f.qty.trim()) ? Number(f.qty) : 0);
   function renderProjForm() {
     const f = projEditing || projForm || (projForm = newProjForm());
+    // 改數量 / 類型時只重畫這一塊;已打的字留在 f.items
+    const rowsEl = h('div', { class: 'full proj-rows' });
+    const paintRows = () => {
+      const n = projRows(f);
+      rowsEl.hidden = !n;
+      if (n > PROJ_MAX_ITEMS) return rowsEl.replaceChildren(h('div', { class: 'hint' }, `數量最多 ${PROJ_MAX_ITEMS} 項`));
+      const cell = (i, key, label, max) => {
+        const el = h('input', { type: 'text', maxlength: max, 'aria-label': `項次 ${i + 1} ${label}` });
+        el.value = f.items[i][key];
+        el.addEventListener('input', () => { f.items[i][key] = el.value; });
+        return el;
+      };
+      rowsEl.replaceChildren(...['項次', '品名', '規格'].map((t) => h('span', { class: 'flabel' }, t)),
+        ...Array.from({ length: n }, (_, i) => {
+          f.items[i] = f.items[i] || { name: '', spec: '' };
+          return [h('span', {}, String(i + 1)), cell(i, 'name', '品名', 50), cell(i, 'spec', '規格', 100)];
+        }).flat());
+    };
     const nameEl = h('input', { type: 'text', readonly: true, tabindex: '-1', placeholder: '客戶代碼_廠區項目(自動組成)' });
     const paintName = () => { nameEl.value = projName(f); };
     const select = (label, key, options) => {
       const sel = h('select', {}, h('option', { value: '' }, '請選擇'), ...options.map(([v, t]) => h('option', { value: v }, t)));
       sel.value = f[key];
-      sel.addEventListener('change', () => { f[key] = sel.value; });
+      sel.addEventListener('change', () => { f[key] = sel.value; paintRows(); });
       return field(label, sel);
     };
     const text = (label, key, attrs) => {
       const el = h('input', { type: 'text', maxlength: 100, ...attrs });
       el.value = f[key];
-      el.addEventListener('input', () => { f[key] = el.value; paintName(); });
+      el.addEventListener('input', () => { f[key] = el.value; paintName(); if (key === 'qty') paintRows(); });
       return field(label, el);
     };
     // 設備位置:下拉選單,或選「手動輸入」後自行打字
@@ -4279,6 +4300,7 @@
       select('訂單', 'order', [['1', '無'], ['2', '有']]),
       text('接案年度', 'year', { inputmode: 'numeric', maxlength: 4, readonly: projEditing ? true : null }),
       text('數量', 'qty', { inputmode: 'numeric', maxlength: 3, placeholder: '分為幾個成品品號' }),
+      rowsEl,
       text('客戶代碼(必填)', 'customer', { placeholder: '例:INX' }),
       text('廠區', 'plant', { placeholder: '例:TFT6' }),
       text('項目(必填)', 'item', { placeholder: '例:熱風改造' }),
@@ -4286,6 +4308,7 @@
       h('div', { class: 'full' }, field('專案名稱', nameEl)),
     );
     paintName();
+    paintRows();
   }
   function renderProjItems() {
     const items = (S.applied || []).slice().sort((a, b) => String(b.time).localeCompare(String(a.time)));
@@ -4304,7 +4327,7 @@
     loadApplied().then(renderProjItems).catch((err) => toast('讀取申請紀錄失敗:' + errMsg(err), 5000));
   }
   function editProj(p) {
-    projEditing = { code: p.code, type: p.type, order: String(p.order), qty: String(p.qty || ''), year: String(p.year), customer: p.customer, plant: p.plant, item: p.item, location: p.location };
+    projEditing = { code: p.code, type: p.type, order: String(p.order), qty: String(p.qty || ''), items: (p.items || []).map((x) => ({ ...x })), year: String(p.year), customer: p.customer, plant: p.plant, item: p.item, location: p.location };
     $('projResult').hidden = true;
     renderProjForm();
     window.scrollTo(0, 0);
@@ -4336,11 +4359,15 @@
     const f = projEditing || projForm;
     const miss = !f.type ? '請選擇專案類型' : !f.order ? '請選擇訂單' : !/^20\d\d$/.test(f.year.trim()) ? '接案年度請填西元 4 碼' : f.qty.trim() && !/^[1-9]\d{0,2}$/.test(f.qty.trim()) ? '數量請填 1~999 的整數' : !f.customer.trim() ? '請填寫客戶代碼' : !f.item.trim() ? '請填寫項目' : '';
     if (miss) return toast(miss);
+    const n = projRows(f), items = f.items.slice(0, n);
+    if (n > PROJ_MAX_ITEMS) return toast(`數量最多 ${PROJ_MAX_ITEMS} 項`);
+    const bad = n ? items.findIndex((x) => !x.name.trim() || !x.spec.trim()) : -1;
+    if (bad >= 0) return toast(`請填寫項次 ${bad + 1} 的品名與規格`);
     const msg = projEditing
       ? `${f.code} → ${f.type} · ${projName(f)}\n類型或訂單有改時代號會跟著變;已填過舊代號的履歷/工時不會自動更新。`
       : `${f.type} · ${projName(f)}(送出後即占用一個流水號)`;
     if (!(await confirmYes(projEditing ? '儲存修改?' : '送出申請?', msg, projEditing ? '儲存' : '申請'))) return;
-    sendProj({ ...f, a: projEditing ? 'projEdit' : 'proj', year: f.year.trim() }, projEditing ? '✅ 已儲存修改' : '✅ 申請完成');
+    sendProj({ ...f, items, a: projEditing ? 'projEdit' : 'proj', year: f.year.trim() }, projEditing ? '✅ 已儲存修改' : '✅ 申請完成');
   };
 
   // 近期工作項目 / 甘特圖(js/worklist.js)

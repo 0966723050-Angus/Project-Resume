@@ -73,6 +73,33 @@ function Set-Fields($ws, [int]$n, $r) {
   }
   $ws.Cells.Item($n, $col).Formula = [string]$r.qty   # 用 Formula:Value2 指定整數會轉型失敗;空字串 = 清空
 }
+# EQ / MD 的品項寫在「專案品號」工作表(沒有就建立):先清掉這個代號的舊列,再寫目前的品項
+function Set-Items($r, $codes) {
+  $sh = $null
+  foreach ($s in $script:wb.Worksheets) { if ($s.Name -eq '專案品號') { $sh = $s } }
+  $items = if ($r.del) { @() } else { @($r.items | Where-Object { $_ }) }
+  if (-not $sh) {
+    if (-not $items.Count) { return }
+    Backup
+    $sh = $script:wb.Worksheets.Add([Type]::Missing, $script:wb.Worksheets.Item($script:wb.Worksheets.Count))
+    $sh.Name = '專案品號'
+    $head = '專案代號', '項次', '品名', '規格'
+    for ($c = 1; $c -le 4; $c++) { $sh.Cells.Item(1, $c).Formula = [string]$head[$c - 1] }
+    $sh.Columns.Item(1).ColumnWidth = 16; $sh.Columns.Item(3).ColumnWidth = 30; $sh.Columns.Item(4).ColumnWidth = 50
+  }
+  $last = $sh.Cells.Item($sh.Rows.Count, 1).End(-4162).Row
+  for ($i = $last; $i -ge 2; $i--) {
+    if ($codes -contains [string]$sh.Cells.Item($i, 1).Value2) { Backup; $null = $sh.Rows.Item($i).Delete(); $last-- }
+  }
+  $k = 0
+  foreach ($x in $items) {
+    Backup; $k++; $n = $last + $k
+    $sh.Cells.Item($n, 1).Formula = "'" + $r.code
+    $sh.Cells.Item($n, 2).Formula = [string]$k
+    $sh.Cells.Item($n, 3).Formula = "'" + $x.name
+    $sh.Cells.Item($n, 4).Formula = "'" + $x.spec
+  }
+}
 try {
   [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
   if (-not (Test-Path -LiteralPath $Path)) { throw "讀不到 $Path" }
@@ -115,6 +142,8 @@ try {
     } else {
       Backup; Add-Row $ws ($info.last + 1) $r; Log "寫入第 $($info.last + 1) 列:$($r.code) $($r.name)($($r.email))"
     }
+    $codes = @($r.wcode, $(if (-not $r.del -or $same) { $r.code })) | Where-Object { $_ }
+    Set-Items $r $codes
     $done += @{ year = $r.year; seq = $r.seq; rev = $r.rev; wcode = $written }
   }
   if ($changed) { $script:wb.Save() }
