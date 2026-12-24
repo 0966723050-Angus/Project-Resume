@@ -1161,6 +1161,23 @@ function projLock(fn) {
   if (!lock.tryLock(20000)) throw new Error('系統忙碌中,請稍後再試');
   try { return fn(PropertiesService.getScriptProperties()); } finally { lock.releaseLock(); }
 }
+// 成品品號:類型-項次(2)+項數(2)+流水號(3),例 MD-0102100;同一專案各項共用流水號,EQ / MD 各自接續
+// PJ_PNMAX = 公司電腦回報「成品品號_EQ / _MD」目前最大流水號
+function projPno(all, recs, self, r) {
+  if (!r.items.length) { delete r.pno; delete r.ptype; return; }
+  if (!r.pno || r.ptype !== r.type) {
+    if (!all.PJ_PNMAX) throw new Error('公司電腦尚未回報目前品號流水號,請聯絡管理者');
+    var max = Number(JSON.parse(all.PJ_PNMAX)[r.type]) || 0;
+    for (var k in recs) {
+      var o = recs[k];
+      if (k !== self && o.ptype === r.type && !(o.del && o.done)) max = Math.max(max, o.pno);
+    }
+    if (max >= 999) throw new Error(r.type + ' 品號流水號已用完');
+    r.pno = max + 1; r.ptype = r.type;
+  }
+  var two = function (n) { return ('0' + n).slice(-2); };
+  r.items.forEach(function (x, i) { x.code = r.type + '-' + two(i + 1) + two(r.items.length) + ('00' + r.pno).slice(-3); });
+}
 function projApply(email, b) {
   projAllow(email, '專案代號申請');
   var r = projFields(b);
@@ -1173,7 +1190,7 @@ function projApply(email, b) {
     var max = Number(JSON.parse(all.PJ_MAX)[r.year]) || 0, recs = projRecords(all), free = '';
     for (var k in recs) {
       var old = recs[k];
-      if (old.rid === r.rid) return { ok: true, code: old.code, name: old.name }; // 同一次申請重送,不再給新號
+      if (old.rid === r.rid) return { ok: true, code: old.code, name: old.name, items: old.items || [] }; // 同一次申請重送,不再給新號
       if (old.year !== r.year) continue;
       max = Math.max(max, Number(old.seq));
       // 已刪除且公司電腦處理完(X: 該列已移除)的號碼回收,取最小的
@@ -1182,9 +1199,10 @@ function projApply(email, b) {
     if (!free && max >= 9999) throw new Error(r.year + ' 年度流水號已用完');
     r.seq = free || ('000' + (max + 1)).slice(-4);
     r.code = r.type + '-' + r.order + String(r.year).slice(-2) + r.seq;
+    projPno(all, recs, '', r);
     r.email = email; r.time = new Date().toISOString(); r.done = false; r.rev = 0; r.wcode = '';
     props.setProperty('PJ_' + r.year + '_' + r.seq, JSON.stringify(r));
-    return { ok: true, code: r.code, name: r.name };
+    return { ok: true, code: r.code, name: r.name, items: r.items };
   });
 }
 // 編輯 / 刪除:年度與流水號不變(代號前段隨類型、訂單改);刪除只做記號,X: 移除後流水號回收
@@ -1192,7 +1210,7 @@ function projChange(email, b, del) {
   projAllow(email, '專案代號編輯');
   var f = del ? null : projFields(b);
   return projLock(function (props) {
-    var recs = projRecords(props.getProperties());
+    var all = props.getProperties(), recs = projRecords(all);
     for (var k in recs) {
       var r = recs[k];
       if (r.code !== String(b.code || '') || r.del) continue;
@@ -1200,10 +1218,11 @@ function projChange(email, b, del) {
       else {
         for (var p in f) r[p] = f[p];
         r.code = r.type + '-' + r.order + String(r.year).slice(-2) + r.seq;
+        projPno(all, recs, k, r);
       }
       r.rev++; r.done = false; r.editor = email;
       props.setProperty(k, JSON.stringify(r));
-      return { ok: true, code: r.code, name: r.name };
+      return { ok: true, code: r.code, name: r.name, items: del ? [] : r.items };
     }
     throw new Error('找不到這筆申請(可能已被修改或刪除),請重新整理');
   });
@@ -1220,11 +1239,13 @@ function projSync(b) {
   if (!want || String(b.key || '') !== want) throw new Error('金鑰不符');
   return projLock(function (props) {
     if (b.max) props.setProperty('PJ_MAX', JSON.stringify(b.max));
+    if (b.pmax) props.setProperty('PJ_PNMAX', JSON.stringify(b.pmax));
     var recs = projRecords(props.getProperties()), pending = [];
     [].concat(b.done || []).forEach(function (d) {
       var k = 'PJ_' + d.year + '_' + d.seq, r = recs[k];
       if (!r) return;
       r.wcode = String(d.wcode || '');
+      r.wp = [].concat(d.wp || []); // 目前寫在 X: 的品號
       if (d.rev === r.rev) r.done = true; // 寫入期間又被改過的,下一輪再寫
       props.setProperty(k, JSON.stringify(r));
     });

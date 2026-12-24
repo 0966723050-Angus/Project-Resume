@@ -222,6 +222,9 @@ main { flex: 1 0 auto; width: 100%; max-width: 900px; margin: 0 auto; padding: 1
 .field input[type="date"], .field input[type="datetime-local"] { -webkit-appearance: none; appearance: none; display: flex; align-items: center; text-align: left; }
 #projFields { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
 #projFields .full { grid-column: 1 / -1; }
+.proj-parts { width: 100%; border-collapse: collapse; font-size: 14px; }
+.proj-parts th, .proj-parts td { border-bottom: 1px solid var(--border); padding: 6px 4px; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.proj-parts td:first-child { white-space: nowrap; }
 #projFields .proj-rows { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr); gap: 6px 8px; align-items: center; }
 #projFields .proj-rows[hidden] { display: none; }
 #projFields .proj-rows input { min-height: 44px; padding: 9px 12px; font-size: 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); color: var(--text); }

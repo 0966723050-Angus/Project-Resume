@@ -4340,7 +4340,11 @@
       const j = await gasPost(body);
       projEditing = null;
       if (body.a === 'proj') projForm = null;
-      $('projResult').replaceChildren(h('div', { class: 'panel-title' }, title), roField('專案代號', j.code), roField('專案名稱', j.name));
+      const parts = (j.items || []).filter((x) => x.code);
+      $('projResult').replaceChildren(...[h('div', { class: 'panel-title' }, title), roField('專案代號', j.code), roField('專案名稱', j.name),
+        parts.length ? h('table', { class: 'proj-parts' },
+          h('tr', {}, ...['產品品號', '品名', '規格'].map((t) => h('th', {}, t))),
+          ...parts.map((x) => h('tr', {}, h('td', {}, x.code), h('td', {}, x.name), h('td', {}, x.spec)))) : null].filter(Boolean));
       $('projResult').hidden = false;
       await loadApplied().catch(() => toast('清單更新失敗,請重新整理'));
       renderProjForm();

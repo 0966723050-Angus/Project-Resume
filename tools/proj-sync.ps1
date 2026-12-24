@@ -73,32 +73,65 @@ function Set-Fields($ws, [int]$n, $r) {
   }
   $ws.Cells.Item($n, $col).Formula = [string]$r.qty   # 用 Formula:Value2 指定整數會轉型失敗;空字串 = 清空
 }
-# EQ / MD 的品項寫在「專案品號」工作表(沒有就建立):先清掉這個代號的舊列,再寫目前的品項
-function Set-Items($r, $codes) {
-  $sh = $null
-  foreach ($s in $script:wb.Worksheets) { if ($s.Name -eq '專案品號') { $sh = $s } }
-  $items = if ($r.del) { @() } else { @($r.items | Where-Object { $_ }) }
-  if (-not $sh) {
-    if (-not $items.Count) { return }
-    Backup
-    $sh = $script:wb.Worksheets.Add([Type]::Missing, $script:wb.Worksheets.Item($script:wb.Worksheets.Count))
-    $sh.Name = '專案品號'
-    $head = '專案代號', '項次', '品名', '規格'
-    for ($c = 1; $c -le 4; $c++) { $sh.Cells.Item(1, $c).Formula = [string]$head[$c - 1] }
-    $sh.Columns.Item(1).ColumnWidth = 16; $sh.Columns.Item(3).ColumnWidth = 30; $sh.Columns.Item(4).ColumnWidth = 50
+# EQ / MD 的品項寫在「成品品號_EQ」「成品品號_MD」:A 品號、B 版次、C 品名、D 規格、G 專案代號
+function Get-Sheet($name) {
+  foreach ($s in $script:wb.Worksheets) { if ($s.Name -eq $name) { return $s } }
+  throw "找不到工作表「$name」"
+}
+function Last-Row($sh) { return $sh.Cells.Item($sh.Rows.Count, 1).End(-4162).Row }
+function Find-Row($sh, $code) {
+  for ($i = (Last-Row $sh); $i -ge 2; $i--) { if ([string]$sh.Cells.Item($i, 1).Value2 -eq $code) { return $i } }
+  return 0
+}
+function Read-PnoMax {
+  $max = @{}
+  foreach ($t in 'EQ', 'MD') {
+    $sh = Get-Sheet "成品品號_$t"
+    $v = $sh.Range("A1:A$([Math]::Max(2, (Last-Row $sh)))").Value2
+    $m = 0
+    foreach ($c in $v) { if ([string]$c -match "^$t-\d{4}(\d{3})$" -and [int]$Matches[1] -gt $m) { $m = [int]$Matches[1] } }
+    $max[$t] = $m
   }
-  $last = $sh.Cells.Item($sh.Rows.Count, 1).End(-4162).Row
-  for ($i = $last; $i -ge 2; $i--) {
-    if ($codes -contains [string]$sh.Cells.Item($i, 1).Value2) { Backup; $null = $sh.Rows.Item($i).Delete(); $last-- }
+  return $max
+}
+# 品號已被別的專案占用(人工新增)時回傳該品號
+function Test-PnoTaken($r, $owners) {
+  if ($r.del) { return $null }
+  foreach ($x in @($r.items | Where-Object { $_.code })) {
+    $sh = Get-Sheet "成品品號_$($x.code.Substring(0,2))"
+    $n = Find-Row $sh $x.code
+    if ($n -and $owners -notcontains [string]$sh.Cells.Item($n, 7).Value2) { return $x.code }
   }
-  $k = 0
+  return $null
+}
+# 有列就原地更新、沒有就加在最後;先前寫過但現在沒有的品號刪除(只動 G 欄是本專案的列)。回傳目前寫入的品號
+function Set-Items($r, $owners) {
+  $items = if ($r.del) { @() } else { @($r.items | Where-Object { $_.code }) }
+  $now = @($items | ForEach-Object { $_.code })
+  $old = @(@($r.wp) + @($r.items | ForEach-Object { $_.code }) | Where-Object { $_ -and $now -notcontains $_ } | Select-Object -Unique)
+  foreach ($code in $old) {
+    $sh = Get-Sheet "成品品號_$($code.Substring(0,2))"
+    $n = Find-Row $sh $code
+    if ($n -and $owners -contains [string]$sh.Cells.Item($n, 7).Value2) { Backup; $null = $sh.Rows.Item($n).Delete(); Log "刪除品號 $code" }
+  }
   foreach ($x in $items) {
-    Backup; $k++; $n = $last + $k
-    $sh.Cells.Item($n, 1).Formula = "'" + $r.code
-    $sh.Cells.Item($n, 2).Formula = [string]$k
+    $sh = Get-Sheet "成品品號_$($x.code.Substring(0,2))"
+    $n = Find-Row $sh $x.code
+    Backup
+    if (-not $n) {
+      $n = (Last-Row $sh) + 1
+      $row = $sh.Range("A${n}:G$n")
+      $null = $sh.Range("A$($n-1):G$($n-1)").Copy($row)
+      $null = $row.ClearContents(); $null = $row.ClearComments()
+      $sh.Cells.Item($n, 1).Formula = "'" + $x.code
+      $sh.Cells.Item($n, 2).Formula = "=RIGHT(A$n,3)"
+    }
     $sh.Cells.Item($n, 3).Formula = "'" + $x.name
     $sh.Cells.Item($n, 4).Formula = "'" + $x.spec
+    $sh.Cells.Item($n, 7).Formula = "'" + $r.code
+    Log "寫入品號 $($x.code)($($r.code))"
   }
+  return ,$now
 }
 try {
   [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -114,6 +147,7 @@ try {
     $body = @{}
     if (-not (Test-Path $stateFile) -or (Get-Content $stateFile -Raw).Trim() -ne $stamp) {
       $body.max = (Read-Sheet (Open-Sheet $true)).max
+      $body.pmax = Read-PnoMax
       Close-Book
     }
     $pending = @((Send $body).pending)
@@ -130,6 +164,9 @@ try {
     $old = if ($r.wcode -and $info.rows.ContainsKey($r.wcode)) { $info.rows[$r.wcode] } else { 0 }
     $same = $info.codes.ContainsKey($r.code) -and $info.codes[$r.code] -eq $r.name
     $written = $r.code
+    $owners = @($r.wcode, $r.code) | Where-Object { $_ }
+    $taken = Test-PnoTaken $r $owners
+    if ($taken) { Log "品號重號:$taken 已被其他專案使用,$($r.code) 未寫入,請人工處理"; continue }
     if ($r.del) {
       if (-not $old -and $same) { $old = $info.rows[$r.code] }
       if ($old) { Backup; $null = $ws.Rows.Item($old).Delete(); Log "刪除第 $old 列:$($r.code) $($r.name)" }
@@ -142,9 +179,8 @@ try {
     } else {
       Backup; Add-Row $ws ($info.last + 1) $r; Log "寫入第 $($info.last + 1) 列:$($r.code) $($r.name)($($r.email))"
     }
-    $codes = @($r.wcode, $(if (-not $r.del -or $same) { $r.code })) | Where-Object { $_ }
-    Set-Items $r $codes
-    $done += @{ year = $r.year; seq = $r.seq; rev = $r.rev; wcode = $written }
+    $wp = Set-Items $r $owners
+    $done += @{ year = $r.year; seq = $r.seq; rev = $r.rev; wcode = $written; wp = $wp }
   }
   if ($changed) { $script:wb.Save() }
   Close-Book
