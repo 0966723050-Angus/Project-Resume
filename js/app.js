@@ -143,7 +143,7 @@
   }
 
   // ---------- 頁首 / 版面 ----------
-  const VIEWS = ['welcome', 'listView', 'resumeView', 'readView', 'remainView', 'remainEditView', 'trackEditView', 'pmListView', 'pmSumView', 'pmEditView', 'schedView', 'workView', 'ganttView', 'hoursView', 'hoursStatsView', 'hoursSumView', 'settingsView'];
+  const VIEWS = ['welcome', 'listView', 'resumeView', 'readView', 'remainView', 'remainEditView', 'trackEditView', 'pmListView', 'pmSumView', 'pmEditView', 'schedView', 'workView', 'ganttView', 'hoursView', 'hoursStatsView', 'hoursSumView', 'projView', 'settingsView'];
   function showView(id, { title = 'ATK專案履歷', sub = '', back = null, save = false, link = false } = {}) {
     for (const v of VIEWS) $(v).hidden = v !== id;
     setTitle(title, sub);
@@ -159,7 +159,7 @@
     $('pmSumBtn').hidden = id !== 'pmListView';
     hideNav();
     for (const a of document.querySelectorAll('[data-nav]')) {
-      a.classList.toggle('active', (id === 'listView' && a.dataset.nav === 'list') || (id.startsWith('remain') && a.dataset.nav === 'remain') || (id === 'settingsView' && a.dataset.nav === 'settings') || ((id.startsWith('pm') || id === 'schedView') && a.dataset.nav === 'pm') || (id === 'workView' && a.dataset.nav === 'work') || (id === 'ganttView' && a.dataset.nav === 'gantt') || (id.startsWith('hours') && a.dataset.nav === 'hours'));
+      a.classList.toggle('active', (id === 'listView' && a.dataset.nav === 'list') || (id.startsWith('remain') && a.dataset.nav === 'remain') || (id === 'settingsView' && a.dataset.nav === 'settings') || ((id.startsWith('pm') || id === 'schedView') && a.dataset.nav === 'pm') || (id === 'workView' && a.dataset.nav === 'work') || (id === 'ganttView' && a.dataset.nav === 'gantt') || (id.startsWith('hours') && a.dataset.nav === 'hours') || (id === 'projView' && a.dataset.nav === 'proj'));
     }
     document.body.classList.toggle('wide-main', id === 'ganttView');
     document.body.classList.toggle('full-title', id === 'resumeView' || id === 'readView' || id === 'pmEditView' || id === 'trackEditView'); // 履歷編輯頁:標題可換行完整顯示 // 甘特圖用滿整個寬度
@@ -249,6 +249,7 @@
     else if (parts[0] === 'hours' && parts[1] === 'stats' && can('hoursAll')) showHourStats({ from: q.get('m'), to: q.get('to'), code: q.get('code') });
     else if (parts[0] === 'hours' && parts[1] === 'sum' && can('hoursAll')) showHourSum({ from: q.get('m'), to: q.get('to'), code: q.get('code') });
     else if (parts[0] === 'hours') showHours();
+    else if (parts[0] === 'proj') showProj();
     else if (parts[0] === 'work') WorkList.show('list');
     else if (parts[0] === 'gantt') WorkList.show('gantt');
     else showList();
@@ -4228,6 +4229,68 @@
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkForUpdate(); });
 
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+
+  // ---------- 專案代號申請(Apps Script 給號,公司電腦排程寫進 X:\基本資料.xlsx) ----------
+  const PROJ_TYPES = [['EQ', '設備買賣'], ['PA', '零件買賣'], ['MD', '設備改造'], ['AF', '叫修服務'], ['ST', '設備拆裝'], ['MO', '設備移機'], ['SF', '軟體'], ['EL', '電控']];
+  const PROJ_PLACES = ['台南', '高雄', '新竹', '台中', '桃園', '中國'];
+  let projForm = null; // 填到一半切到別頁再回來不清空
+  const newProjForm = () => ({ rid: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), type: '', order: '', year: String(new Date().getFullYear()), customer: '', plant: '', item: '', location: '' });
+  const projName = (f) => (f.customer.trim() && f.item.trim() ? `${f.customer.trim()}_${f.plant.trim()}${f.item.trim()}` : '');
+  function showProj() {
+    const f = projForm || (projForm = newProjForm());
+    const nameEl = h('input', { type: 'text', readonly: true, tabindex: '-1', placeholder: '客戶代碼_廠區項目(自動組成)' });
+    const paintName = () => { nameEl.value = projName(f); };
+    const select = (label, key, options) => {
+      const sel = h('select', {}, h('option', { value: '' }, '請選擇'), ...options.map(([v, t]) => h('option', { value: v }, t)));
+      sel.value = f[key];
+      sel.addEventListener('change', () => { f[key] = sel.value; });
+      return field(label, sel);
+    };
+    const text = (label, key, attrs) => {
+      const el = h('input', { type: 'text', maxlength: 100, ...attrs });
+      el.value = f[key];
+      el.addEventListener('input', () => { f[key] = el.value; paintName(); });
+      return field(label, el);
+    };
+    // 設備位置:下拉選單,或選「手動輸入」後自行打字
+    const other = h('input', { type: 'text', maxlength: 100, placeholder: '輸入設備位置', 'aria-label': '手動輸入設備位置' });
+    const loc = h('select', {}, h('option', { value: '' }, '請選擇'), ...PROJ_PLACES.map((p) => h('option', { value: p }, p)), h('option', { value: '*' }, '手動輸入…'));
+    const manual = !!f.location && !PROJ_PLACES.includes(f.location);
+    loc.value = manual ? '*' : f.location;
+    other.value = manual ? f.location : '';
+    other.hidden = !manual;
+    loc.addEventListener('change', () => { other.hidden = loc.value !== '*'; f.location = loc.value === '*' ? other.value : loc.value; if (!other.hidden) other.focus(); });
+    other.addEventListener('input', () => { f.location = other.value; });
+    $('projFields').replaceChildren(
+      select('專案類型', 'type', PROJ_TYPES.map(([c, t]) => [c, `${c} ${t}`])),
+      select('訂單', 'order', [['1', '無'], ['2', '有']]),
+      text('接案年度', 'year', { inputmode: 'numeric', maxlength: 4 }),
+      text('客戶代碼(必填)', 'customer', { placeholder: '例:INX' }),
+      text('廠區', 'plant', { placeholder: '例:TFT6' }),
+      text('項目(必填)', 'item', { placeholder: '例:熱風改造' }),
+      field('專案名稱', nameEl),
+      field('設備位置', h('div', {}, loc, other)),
+    );
+    paintName();
+    showView('projView', { title: '專案代號申請' });
+  }
+  $('projSubmit').onclick = async () => {
+    const f = projForm;
+    const miss = !f.type ? '請選擇專案類型' : !f.order ? '請選擇訂單' : !/^20\d\d$/.test(f.year.trim()) ? '接案年度請填西元 4 碼' : !f.customer.trim() ? '請填寫客戶代碼' : !f.item.trim() ? '請填寫項目' : '';
+    if (miss) return toast(miss);
+    if (!(await confirmYes('送出申請?', `${f.type} · ${projName(f)}(送出後即占用一個流水號)`, '申請'))) return;
+    busy('申請中…');
+    try {
+      const j = await gasPost({ a: 'proj', ...f, year: f.year.trim() });
+      $('projResult').replaceChildren(h('div', { class: 'panel-title' }, '✅ 申請完成'), roField('專案代號', j.code), roField('專案名稱', j.name));
+      $('projResult').hidden = false;
+      projForm = null;
+      showProj();
+      $('projResult').scrollIntoView();
+    } catch (err) {
+      toast('申請失敗:' + errMsg(err), 6000);
+    } finally { busy(''); }
+  };
 
   // 近期工作項目 / 甘特圖(js/worklist.js)
   WorkList.init({

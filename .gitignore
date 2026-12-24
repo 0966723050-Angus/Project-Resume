@@ -2,3 +2,5 @@ _test/
 *.xlsx
 __pycache__/
 tools/erp-sync.key
+tools/proj-sync.log
+tools/proj-sync.state
