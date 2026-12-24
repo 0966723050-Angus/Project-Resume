@@ -1201,8 +1201,8 @@ function projApply(email, b) {
     r.code = r.type + '-' + r.order + String(r.year).slice(-2) + r.seq;
     projPno(all, recs, '', r);
     r.email = email; r.time = new Date().toISOString(); r.done = false; r.rev = 0; r.wcode = '';
-    props.setProperty('PJ_' + r.year + '_' + r.seq, JSON.stringify(r));
-    return { ok: true, code: r.code, name: r.name, items: r.items };
+    if (!b.test) props.setProperty('PJ_' + r.year + '_' + r.seq, JSON.stringify(r)); // 測試模式:照常給號,不存
+    return { ok: true, code: r.code, name: r.name, items: r.items, test: !!b.test };
   });
 }
 // 編輯 / 刪除:年度與流水號不變(代號前段隨類型、訂單改);刪除只做記號,X: 移除後流水號回收
@@ -1221,8 +1221,8 @@ function projChange(email, b, del) {
         projPno(all, recs, k, r);
       }
       r.rev++; r.done = false; r.editor = email;
-      props.setProperty(k, JSON.stringify(r));
-      return { ok: true, code: r.code, name: r.name, items: del ? [] : r.items };
+      if (!b.test) props.setProperty(k, JSON.stringify(r));
+      return { ok: true, code: r.code, name: r.name, items: del ? [] : r.items, test: !!b.test };
     }
     throw new Error('找不到這筆申請(可能已被修改或刪除),請重新整理');
   });
