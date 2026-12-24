@@ -4248,6 +4248,7 @@
   // EQ / MD 且有數量時,要逐項填品名、規格;回傳列數(0 = 不需要)
   const PROJ_MAX_ITEMS = 20;
   const projRows = (f) => (['EQ', 'MD'].includes(f.type) && /^[1-9]\d{0,2}$/.test(f.qty.trim()) ? Number(f.qty) : 0);
+  let projTesting = false; // 測試模式:顯示結果但雲端與 X: 都不寫入;每次進頁面都從正式模式開始
   function renderProjForm() {
     const f = projEditing || projForm || (projForm = newProjForm());
     // 改數量 / 類型時只重畫這一塊;已打的字留在 f.items
@@ -4292,7 +4293,9 @@
     loc.addEventListener('change', () => { other.hidden = loc.value !== '*'; f.location = loc.value === '*' ? other.value : loc.value; if (!other.hidden) other.focus(); });
     other.addEventListener('input', () => { f.location = other.value; });
     $('projForm').hidden = !(projEditing ? can('projEdit') : can('projApply'));
-    $('projSubmit').textContent = projEditing ? '儲存修改' : '申請';
+    $('projSubmit').textContent = (projEditing ? '儲存修改' : '申請') + (projTesting ? '(測試,不寫入)' : '');
+    $('projTest').textContent = projTesting ? '結束測試模式(回到正式申請)' : '🧪 測試模式';
+    $('projTest').setAttribute('aria-pressed', String(projTesting));
     $('projCancel').hidden = !projEditing;
     $('projFields').replaceChildren(
       ...(projEditing ? [h('div', { class: 'full' }, roField('編輯中', projEditing.code))] : []),
@@ -4320,7 +4323,9 @@
         h('button', { type: 'button', class: 'btn btn-danger-ghost btn-sm', onclick: () => deleteProj(p) }, '🗑 刪除')) : null)));
     if (!items.length) $('projItems').replaceChildren(h('div', { class: 'empty small' }, '還沒有申請紀錄'));
   }
+  $('projTest').onclick = () => { projTesting = !projTesting; $('projResult').hidden = true; renderProjForm(); };
   function showProj() {
+    projTesting = false;
     renderProjForm();
     renderProjItems();
     showView('projView', { title: '專案代號申請' });
@@ -4337,9 +4342,13 @@
   async function sendProj(body, title) {
     busy('處理中…');
     try {
-      const j = await gasPost(body);
-      projEditing = null;
-      if (body.a === 'proj') projForm = null;
+      const test = projTesting;
+      const j = await gasPost(test ? { ...body, test: true } : body);
+      if (test) title = '🧪 測試結果(未寫入,流水號未占用)';
+      else {
+        projEditing = null;
+        if (body.a === 'proj') projForm = null;
+      }
       const parts = (j.items || []).filter((x) => x.code);
       $('projResult').replaceChildren(...[h('div', { class: 'panel-title' }, title), roField('專案代號', j.code), roField('專案名稱', j.name),
         parts.length ? h('table', { class: 'proj-parts' },
@@ -4355,8 +4364,8 @@
     } finally { busy(''); }
   }
   async function deleteProj(p) {
-    if (!(await confirmYes('刪除專案代號', `刪除 ${p.code} ${p.name}?\nX: 基本資料.xlsx 中的該列也會刪除,此流水號會回收給之後的申請。已填過此代號的履歷/工時不會跟著改。`, '刪除', 'btn-danger'))) return;
-    if (projEditing && projEditing.code === p.code) projEditing = null;
+    if (!(await confirmYes('刪除專案代號', `${projTesting ? '【測試模式,不會真的刪除】\n' : ''}刪除 ${p.code} ${p.name}?\nX: 基本資料.xlsx 中的該列也會刪除,此流水號會回收給之後的申請。已填過此代號的履歷/工時不會跟著改。`, '刪除', 'btn-danger'))) return;
+    if (!projTesting && projEditing && projEditing.code === p.code) projEditing = null;
     sendProj({ a: 'projDelete', code: p.code }, '🗑 已刪除');
   }
   $('projSubmit').onclick = async () => {
@@ -4369,7 +4378,7 @@
     if (bad >= 0) return toast(`請填寫項次 ${bad + 1} 的品名與規格`);
     const msg = projEditing
       ? `${f.code} → ${f.type} · ${projName(f)}\n類型或訂單有改時代號會跟著變;已填過舊代號的履歷/工時不會自動更新。`
-      : `${f.type} · ${projName(f)}(送出後即占用一個流水號)`;
+      : `${f.type} · ${projName(f)}(${projTesting ? '測試模式,不寫入、不占號' : '送出後即占用一個流水號'})`;
     if (!(await confirmYes(projEditing ? '儲存修改?' : '送出申請?', msg, projEditing ? '儲存' : '申請'))) return;
     sendProj({ ...f, items, a: projEditing ? 'projEdit' : 'proj', year: f.year.trim() }, projEditing ? '✅ 已儲存修改' : '✅ 申請完成');
   };
