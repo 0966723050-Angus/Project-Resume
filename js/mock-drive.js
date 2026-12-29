@@ -51,6 +51,7 @@
       return f && f.id === 'xlsx1' ? [{ ...f, id: 'copy1', parents: ['myDrive'] }, f] : f ? [f] : [];
     },
     async findIn(name) { const c = created(); const cid = Object.keys(c).find((k) => c[k].name === name); return cid ? cMeta(cid, c[cid]) : null; },
+    async listFolder() { return Object.entries(created()).map(([id, f]) => cMeta(id, f)).sort((a, b) => b.modifiedTime.localeCompare(a.modifiedTime)); },
     async getMeta(id) { return meta(idOf(id)); },
     async download(id) {
       const c = created()[id];
@@ -73,7 +74,7 @@
       const id = 'mock' + (seq++); files[id] = blob; return { id, name, mimeType: mime, webViewLink: '#' };
     },
     async media(id) { if (!files[id]) throw new Error('找不到檔案'); return files[id]; },
-    async trash(id) { delete files[id]; return true; },
+    async trash(id) { delete files[id]; const all = created(); delete all[id]; saveCreated(all); return true; },
     async permissions() { return [{ emailAddress: '0966723050@atk.com.tw', role: 'owner' }, { emailAddress: 'a@atk.com.tw', role: 'writer' }, { emailAddress: 'b@atk.com.tw', role: 'reader' }]; },
     viewLink: (id) => `https://drive.google.com/file/d/${id}/view`,
     __reset() { for (const s of Object.values(SRC)) localStorage.removeItem(s.ls); localStorage.removeItem(LS_FILES); },

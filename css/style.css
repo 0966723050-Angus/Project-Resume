@@ -869,3 +869,29 @@ a.sum-head::after { content: '›'; position: absolute; right: 12px; top: 50%; t
 @keyframes notice-in { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: none; } }
 .pick-batch { display: flex; flex-direction: column; gap: 4px; }
 .pick-batch select { width: 100%; min-width: 0; }
+
+/* ---------- 裝置構成表 ---------- */
+.dev-import { margin-left: auto; }
+.dev-bar { display: flex; justify-content: flex-end; margin-bottom: 8px; }
+.dev-sheet { margin-bottom: 22px; }
+.dev-head { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-bottom: 8px; }
+.dev-scroll { overflow-x: auto; margin-bottom: 8px; }
+.dev-table { border-collapse: collapse; width: 100%; min-width: 960px; background: var(--surface); }
+.dev-table th, .dev-table td { border: 1px solid var(--border); padding: 0; text-align: center; }
+.dev-table th { padding: 6px 2px; font-size: 13px; background: var(--primary-soft); white-space: nowrap; }
+.dev-table input { width: 100%; min-width: 0; border: 0; background: transparent; color: var(--text); font-size: 13px; padding: 7px 4px; text-align: center; }
+.dev-table .dc-A, .dev-table .dc-F, .dev-table .dc-G { width: 46px; }
+.dev-table .dc-B { width: 96px; }
+.dev-table .dc-D { width: 102px; }
+.dev-table .dc-E { width: 170px; }
+.dev-table .dc-H { width: 128px; }
+/* 手機:每一列改成卡片,不必左右捲動 */
+@media (max-width: 700px) {
+  .dev-table { display: block; min-width: 0; background: none; }
+  .dev-table thead { display: none; }
+  .dev-table tbody { display: grid; gap: 10px; }
+  .dev-table tr { display: grid; grid-template-columns: 1fr 1fr; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px; gap: 4px 8px; }
+  .dev-table td { display: block; border: 0; text-align: left; width: auto !important; min-width: 0; }
+  .dev-table td::before { content: attr(data-label); font-size: 12px; color: var(--muted); }
+  .dev-table input { border-bottom: 1px solid var(--border); text-align: left; font-size: 16px; padding: 4px 2px; }
+}

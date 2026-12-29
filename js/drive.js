@@ -11,7 +11,7 @@
   const FOLDER_MIME = 'application/vnd.google-apps.folder';
   const API = 'https://www.googleapis.com/drive/v3/files';
   const UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files';
-  const META_FIELDS = 'id,name,version,modifiedTime,lastModifyingUser(displayName,emailAddress),capabilities(canEdit),webViewLink,parents,driveId,owners(emailAddress)';
+  const META_FIELDS = 'id,name,version,modifiedTime,lastModifyingUser(displayName,emailAddress),capabilities(canEdit),webViewLink,parents,driveId,owners(emailAddress),mimeType';
 
   let tokenClient = null;
   let accessToken = null;
@@ -229,6 +229,7 @@
     if (!resp.ok) throw await apiError(resp, '搜尋檔案');
     return (await resp.json()).files || [];
   }
+  const listFolder = (parentId) => listFiles(`'${q(parentId)}' in parents and trashed = false`, 500);
   // Apps Script 每日備份(「專案履歷備份/yyyy-MM-dd」)的副本與正本同名,且建立時間較新;
   // 依檔名找檔時一律排除這些資料夾裡的檔案,否則會開到備份檔、存到備份檔
   let backupDirs = null;
@@ -369,5 +370,5 @@
 
   const viewLink = (id) => `https://drive.google.com/file/d/${id}/view`;
 
-  window.Drive = { IS_MOBILE, IN_APP, IS_ANDROID, redirectError: () => redirectError, requestToken, isSignedIn, hasRefresh, resume, savedAccount, setReauth, refreshOnGesture, ensureToken, currentToken, findByName, findAllByName, findIn, getMeta, download, upload, createFile, ensureFolder, media, trash, permissions, whoAmI, signOut, viewLink };
+  window.Drive = { IS_MOBILE, IN_APP, IS_ANDROID, redirectError: () => redirectError, requestToken, isSignedIn, hasRefresh, resume, savedAccount, setReauth, refreshOnGesture, ensureToken, currentToken, findByName, findAllByName, findIn, listFolder, getMeta, download, upload, createFile, ensureFolder, media, trash, permissions, whoAmI, signOut, viewLink };
 })();

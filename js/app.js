@@ -145,7 +145,7 @@
   }
 
   // ---------- 頁首 / 版面 ----------
-  const VIEWS = ['welcome', 'listView', 'resumeView', 'readView', 'remainView', 'remainEditView', 'trackEditView', 'pmListView', 'pmSumView', 'pmEditView', 'schedView', 'workView', 'ganttView', 'hoursView', 'hoursStatsView', 'hoursSumView', 'projView', 'settingsView'];
+  const VIEWS = ['welcome', 'listView', 'resumeView', 'readView', 'remainView', 'remainEditView', 'trackEditView', 'pmListView', 'pmSumView', 'pmEditView', 'schedView', 'workView', 'ganttView', 'hoursView', 'hoursStatsView', 'hoursSumView', 'projView', 'devView', 'devEditView', 'settingsView'];
   function showView(id, { title = 'ATK專案履歷', sub = '', back = null, save = false, link = false } = {}) {
     for (const v of VIEWS) $(v).hidden = v !== id;
     setTitle(title, sub);
@@ -161,9 +161,9 @@
     $('pmSumBtn').hidden = id !== 'pmListView';
     hideNav();
     for (const a of document.querySelectorAll('[data-nav]')) {
-      a.classList.toggle('active', (id === 'listView' && a.dataset.nav === 'list') || (id.startsWith('remain') && a.dataset.nav === 'remain') || (id === 'settingsView' && a.dataset.nav === 'settings') || ((id.startsWith('pm') || id === 'schedView') && a.dataset.nav === 'pm') || (id === 'workView' && a.dataset.nav === 'work') || (id === 'ganttView' && a.dataset.nav === 'gantt') || (id.startsWith('hours') && a.dataset.nav === 'hours') || (id === 'projView' && a.dataset.nav === 'proj'));
+      a.classList.toggle('active', (id === 'listView' && a.dataset.nav === 'list') || (id.startsWith('remain') && a.dataset.nav === 'remain') || (id === 'settingsView' && a.dataset.nav === 'settings') || ((id.startsWith('pm') || id === 'schedView') && a.dataset.nav === 'pm') || (id === 'workView' && a.dataset.nav === 'work') || (id === 'ganttView' && a.dataset.nav === 'gantt') || (id.startsWith('hours') && a.dataset.nav === 'hours') || (id === 'projView' && a.dataset.nav === 'proj') || (id.startsWith('dev') && a.dataset.nav === 'dev'));
     }
-    document.body.classList.toggle('wide-main', id === 'ganttView');
+    document.body.classList.toggle('wide-main', id === 'ganttView' || id === 'devEditView');
     document.body.classList.toggle('full-title', id === 'resumeView' || id === 'readView' || id === 'pmEditView' || id === 'trackEditView'); // 履歷編輯頁:標題可換行完整顯示 // 甘特圖用滿整個寬度
     window.scrollTo(0, 0);
   }
@@ -253,6 +253,7 @@
     else if (parts[0] === 'hours' && parts[1] === 'sum' && can('hoursAll')) showHourSum({ from: q.get('m'), to: q.get('to'), code: q.get('code') });
     else if (parts[0] === 'hours') showHours();
     else if (parts[0] === 'proj' && (can('projApply') || can('projEdit'))) showProj();
+    else if (parts[0] === 'dev') (parts[1] ? Dev.open(parts[1]) : Dev.showList());
     else if (parts[0] === 'work') WorkList.show('list');
     else if (parts[0] === 'gantt') WorkList.show('gantt');
     else showList();
@@ -1246,7 +1247,7 @@
     markDirty();
   }
 
-  $('saveBtn').onclick = () => (editing && editing.type === 'work' ? WorkList.save() : editing && editing.type === 'remain' ? saveRemain() : editing && editing.type === 'track' ? saveTrack() : editing && editing.type === 'pm' ? savePm() : editing && editing.type === 'sched' ? saveSched() : saveResume());
+  $('saveBtn').onclick = () => (editing && editing.type === 'dev' ? Dev.save() : editing && editing.type === 'work' ? WorkList.save() : editing && editing.type === 'remain' ? saveRemain() : editing && editing.type === 'track' ? saveTrack() : editing && editing.type === 'pm' ? savePm() : editing && editing.type === 'sched' ? saveSched() : saveResume());
 
   // 複製連結(尚未儲存時先儲存):剪貼簿同時放「標題 + 連結」文字與超連結格式,
   // 貼到 LINE/Teams/Email 都會看到「日期 專案代號 專案名稱 專案履歷」;連結開啟為唯讀
@@ -4217,7 +4218,7 @@
     updatePending = true;
     while (isDirty()) {
       await dialog('程式已更新', '「ATK專案履歷」有新版本,必須更新後才能繼續使用。\n目前有尚未儲存的修改,將先儲存再更新。', [{ label: '儲存並更新', value: true, cls: 'btn-primary' }]);
-      const ok = editing.type === 'work' ? await WorkList.save() : editing.type === 'remain' ? await saveRemain() : editing.type === 'track' ? await saveTrack() : editing.type === 'pm' ? await savePm() : editing.type === 'sched' ? await saveSched() : await saveResume();
+      const ok = editing.type === 'dev' ? await Dev.save() : editing.type === 'work' ? await WorkList.save() : editing.type === 'remain' ? await saveRemain() : editing.type === 'track' ? await saveTrack() : editing.type === 'pm' ? await savePm() : editing.type === 'sched' ? await saveSched() : await saveResume();
       if (!ok) toast('儲存未完成,請處理後再按一次「儲存並更新」', 5000);
     }
     toast('程式已更新,正在重新載入…', 3000);
@@ -4391,6 +4392,12 @@
   };
 
   // 近期工作項目 / 甘特圖(js/worklist.js)
+  sheetSelect($('devCodeSel'), '選擇專案');
+  Dev.init({
+    h, toast, busy, confirmYes, errMsg, isDirty, markDirty, isAdmin, todayISO, showView: (id, o) => showView(id, o),
+    setEditing: (obj) => { editing = { type: 'dev', obj, snapshot: JSON.stringify(obj), isNew: false, uploads: [] }; markDirty(); },
+  });
+
   WorkList.init({
     h, toast, busy, dialog, confirmYes, errMsg, setTitle, isDirty, markDirty,
     myEmail, can, showView: (id, o) => showView(id, o),

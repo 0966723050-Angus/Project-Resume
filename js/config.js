@@ -115,6 +115,8 @@ window.APP_CONFIG = {
   ECN_OPTIONS: ['是', '否'],
   STATUS_OPTIONS: ['Open', 'Close'],
 
+  // 裝置構成表:雲端資料夾(FOLDER_ID 空白時依名稱找)
+  DEV: { FOLDER_NAME: '裝置構成表', FOLDER_ID: '' },
   // 「專案管理」(只有管理者可見/可編輯):共用雲端硬碟 ATK 的 Project Management.xlsx,一列 = 一個專案批次
   PM: {
     // 檔案 ID 優先(不依檔名搜尋,避免開到別人分享進來的同名檔);讀不到時才依檔名找(只接受公司網域內的檔案)

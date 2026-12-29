@@ -54,6 +54,7 @@
     <a class="drawer-item" href="#/work" data-nav="work" id="navWork" hidden>🗂️ 近期工作項目</a>
     <a class="drawer-item" href="#/gantt" data-nav="gantt" id="navGantt" hidden>📊 工作項目甘特圖</a>
     <a class="drawer-item" href="#/pm" data-nav="pm" id="navPm" hidden>📁 專案管理</a>
+    <a class="drawer-item" href="#/dev" data-nav="dev">🧱 裝置構成表</a>
     <a class="drawer-item" href="#/hours" data-nav="hours">⏱️ 工時統計</a>
     <a class="drawer-item" href="#/proj" data-nav="proj" id="navProj" hidden>＋ 專案代號申請</a>
     <a class="drawer-item" href="#/settings" data-nav="settings" id="navSettings" hidden>⚙️ 設定</a>
@@ -104,6 +105,26 @@
     </section>
 
     <!-- 專案履歷編輯 -->
+    <section id="devView" class="view" hidden>
+      <div class="filter-bar">
+        <div class="combo filter-code">
+          <input id="devCode" type="text" placeholder="專案代號 / 名稱" aria-label="專案代號或名稱" autocomplete="off">
+          <span class="combo-btn">▾</span>
+          <select id="devCodeSel" class="combo-select" aria-label="選擇專案"></select>
+        </div>
+        <button id="devClear" class="btn btn-ghost btn-sm" type="button">清除</button>
+        <button id="devImport" class="btn btn-primary btn-sm dev-import" type="button">匯入</button>
+        <input id="devFile" type="file" accept=".xlsx" hidden>
+      </div>
+      <div id="devList" class="card-list"></div>
+      <div id="devEmpty" class="empty" hidden>沒有裝置構成表,按右上「匯入」加入 Excel 檔</div>
+    </section>
+
+    <section id="devEditView" class="view" hidden>
+      <div class="dev-bar"><button id="devExport" class="btn btn-ghost btn-sm" type="button">⬇ 匯出 Excel</button></div>
+      <div id="devSheets"></div>
+    </section>
+
     <section id="resumeView" class="view" hidden>
       <form id="resumeForm" autocomplete="off" onsubmit="return false">
         <div class="panel">
@@ -413,6 +434,8 @@
       document.write('<script src="js/mock-drive.js"><\/script>');
     }
   </script>
+  <script src="js/dev-store.js?v=dev"></script>
+  <script src="js/dev.js?v=dev"></script>
   <script src="js/app.js?v=dev"></script>
 </body>
 </html>
